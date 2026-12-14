@@ -1,0 +1,126 @@
+name: SverTEF FIXED
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cache PlatformIO toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-core2-v2
+
+      - name: Unpack ZIP and locate project
+        run: |
+          mkdir -p unpacked
+          ZIP=$(ls *.zip | head -n 1)
+          unzip -o "$ZIP" -d unpacked || true
+          INO=$(find unpacked -name 'TEF6686_ESP32.ino' | head -n 1)
+          if [ -z "$INO" ]; then INO=$(find unpacked -name '*.ino' | head -n 1); fi
+          if [ -z "$INO" ]; then
+            echo "ERROR: no .ino found"
+            find unpacked -maxdepth 3 | head -n 60
+            exit 1
+          fi
+          ROOT=$(dirname "$INO")
+          echo "ROOT=$ROOT" >> "$GITHUB_ENV"
+          ls -la "$ROOT"
+          if [ ! -f "$ROOT/platformio.ini" ]; then
+            cat > "$ROOT/platformio.ini" <<'EOF'
+          [platformio]
+          src_dir = .
+
+          [env:esp32]
+          platform = espressif32@6.12.0
+          board = esp32dev
+          framework = arduino
+          build_src_filter =
+              +<*>
+              -<.git/>
+              -<.github/>
+              -<data/>
+              -<docs/>
+              -<tools/>
+              -<build/>
+              -<.pio/>
+          board_build.partitions = partitions.csv
+          board_build.filesystem = spiffs
+          board_build.f_cpu = 240000000L
+          board_build.f_flash = 80000000L
+          board_build.flash_mode = qio
+          upload_speed = 921600
+          monitor_speed = 115200
+          lib_deps =
+              paulstoffregen/Time
+              fbiego/ESP32Time
+              https://github.com/PE5PVB/TFT_eSPI_DynamicSpeed.git
+              https://github.com/bbx10/Hash_tng.git
+              https://github.com/Wh1teRabbitHU/RX8010SJ.git
+          EOF
+          fi
+          if [ ! -f "$ROOT/partitions.csv" ]; then
+            printf '# Name,Type,SubType,Offset,Size\nnvs,data,nvs,0x9000,0x4000\napp,app,factory,0x10000,0x3B0000\ncoredump,data,coredump,0x3C0000,0x10000\nspiffs,data,spiffs,0x3D0000,0x30000\n' > "$ROOT/partitions.csv"
+          fi
+
+      - name: Pin Arduino core 2.x
+        run: |
+          cd "$ROOT"
+          python - <<'PY'
+          import configparser
+          p = 'platformio.ini'
+          cp = configparser.ConfigParser(interpolation=None, strict=False)
+          cp.optionxform = str
+          cp.read(p, encoding='utf-8')
+          for s in cp.sections():
+              if s.startswith('env'):
+                  cp[s]['platform'] = 'espressif32@6.12.0'
+                  cp.remove_option(s, 'platform_packages')
+          with open(p, 'w', encoding='utf-8') as f:
+              cp.write(f)
+          print(open(p, encoding='utf-8').read())
+          PY
+
+      - name: Install tools
+        run: pip install --upgrade platformio esptool
+
+      - name: Compile
+        run: |
+          cd "$ROOT"
+          pio run
+
+      - name: Pack firmware
+        run: |
+          mkdir -p out
+          BOOT_APP0=$(find ~/.platformio/packages -name boot_app0.bin | head -n 1)
+          for d in "$ROOT"/.pio/build/*/ ; do
+            env=$(basename "$d")
+            [ -f "$d/firmware.bin" ] || continue
+            mkdir -p "out/$env"
+            cp "$d/firmware.bin" "out/$env/"
+            if [ -f "$d/bootloader.bin" ] && [ -f "$d/partitions.bin" ]; then
+              cp "$d/bootloader.bin" "$d/partitions.bin" "out/$env/"
+              python -m esptool --chip esp32 merge_bin -o "out/$env/SverTEF-$env-full.bin" \
+                --flash_mode qio --flash_freq 80m --flash_size 4MB \
+                0x1000 "$d/bootloader.bin" \
+                0x8000 "$d/partitions.bin" \
+                0xe000 "$BOOT_APP0" \
+                0x10000 "$d/firmware.bin"
+            fi
+          done
+          cd out
+          find . -name '*.bin' -exec sha256sum {} + > SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SverTEF-firmware
+          path: out/
