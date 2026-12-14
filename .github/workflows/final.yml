@@ -1,0 +1,216 @@
+name: SverTEF FINAL
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Delete all other workflows
+        run: |
+          git ls-files '.github/workflows' | grep -v 'final.yml' | xargs -r git rm -q
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Single build workflow [skip ci]" || exit 0
+          git pull --rebase || true
+          git push || true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cache PlatformIO toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-core2-v2
+
+      - name: All fixes at once
+        run: |
+          for f in fixes/*.py; do
+            [ -e "$f" ] || continue
+            echo "== $f"
+            python "$f"
+          done
+          python - <<'PY'
+          import io, sys
+          miss = []
+          def patch(path, pairs):
+              s = io.open(path, encoding='utf-8').read()
+              for old, new, soft, marker in pairs:
+                  m = marker or new
+                  if m in s:
+                      print('skip:', old[:60])
+                  elif old in s:
+                      s = s.replace(old, new, 1)
+                      print('ok  :', old[:60])
+                  elif soft:
+                      print('soft:', old[:60])
+                  else:
+                      miss.append(path + ': ' + old[:70])
+              io.open(path, 'w', encoding='utf-8').write(s)
+          patch('source/src/extras.cpp', [
+              ('bcOldTopR, bcOldStation;', 'bcOldTopR, bcOldStation, bcOldL2;', False, None),
+              (r'    bcOldStation = "\x01";', r'    bcOldStation = "\x01";' + '\n' + r'    bcOldL2 = "\x01";', False, r'bcOldL2 = "\x01";'),
+              ('if (l1 + "|" + l2 != bcOldStation) {', 'if (l1 != bcOldStation) {', False, None),
+              ('bcOldStation = l1 + "|" + l2;', 'bcOldStation = l1;', False, None),
+              ('tft.fillRect(0, 172, 320, 68, BackgroundColor);', 'tft.fillRect(0, 172, 320, 36, BackgroundColor);', False, None),
+              ('tftPrint(ACENTER, l2, 160, 212, SecondaryColor, SecondaryColorSmooth, 16);',
+               '}\n  if (l2 != bcOldL2) {\n    bcOldL2 = l2;\n    tft.fillRect(0, 208, 320, 32, BackgroundColor);\n    tftPrint(ACENTER, l2, 160, 212, SecondaryColor, SecondaryColorSmooth, 16);',
+               False, 'if (l2 != bcOldL2) {'),
+              ('String(lev / 10) + "." + String(lev % 10)', 'String(lev / 10)', True, 'String(lev / 10) + " dB'),
+          ])
+          patch('source/TEF6686_ESP32.ino', [
+              ('const bool dxClick = DXBackspaceClick(away & 0x0004, DirectFrequencyEntryActive() && !active);',
+               'const bool dxClick = DXBackspaceClick(away & 0x0004, !active);',
+               False, 'DXBackspaceClick(away & 0x0004, !active)'),
+              ('else if (num == 127) NumpadBackspace();',
+               'else if (num == 127 && DirectFrequencyEntryActive()) NumpadBackspace();',
+               False, 'num == 127 && DirectFrequencyEntryActive()) NumpadBackspace()'),
+          ])
+          if miss:
+              print('FIX MISS:')
+              for m in miss: print(' ', m)
+              sys.exit(1)
+          print('ALL FIXES APPLIED')
+          PY
+
+      - name: Two builds in platformio.ini
+        run: |
+          if grep -q default_envs source/platformio.ini; then
+            echo "already two builds"
+          else
+            cat > source/platformio.ini <<'EOF'
+          [platformio]
+          src_dir = .
+          default_envs = dp666, generic
+
+          [env]
+          platform = espressif32@6.12.0
+          board = esp32dev
+          framework = arduino
+          build_src_filter =
+              +<*>
+              -<.git/>
+              -<.github/>
+              -<data/>
+              -<docs/>
+              -<tools/>
+              -<build/>
+              -<.pio/>
+              -<.vscode/>
+          board_build.partitions = partitions.csv
+          board_build.filesystem = spiffs
+          board_build.f_cpu = 240000000L
+          board_build.f_flash = 80000000L
+          board_build.flash_mode = qio
+          upload_speed = 921600
+          monitor_speed = 115200
+          lib_deps =
+              paulstoffregen/Time
+              fbiego/ESP32Time
+              https://github.com/PE5PVB/TFT_eSPI_DynamicSpeed.git
+              https://github.com/bbx10/Hash_tng.git
+              https://github.com/Wh1teRabbitHU/RX8010SJ.git
+
+          [env:dp666]
+
+          [env:generic]
+          build_flags = -DMOD_GENERIC
+          EOF
+          fi
+
+      - name: Install tools
+        run: |
+          pip install --upgrade platformio esptool
+          command -v zip >/dev/null || sudo apt-get install -y zip
+
+      - name: Compile
+        run: |
+          cd source
+          pio run
+
+      - name: Unpack original ZIP
+        run: |
+          mkdir -p unpacked
+          ZIP=$(ls *.zip | head -n 1)
+          unzip -l "$ZIP" > zip_contents.txt
+          unzip -o "$ZIP" -d unpacked > /dev/null
+
+      - name: Assemble FULL release
+        run: |
+          mkdir -p out
+          BOOT_APP0=$(find ~/.platformio/packages -name boot_app0.bin | head -n 1)
+          for d in source/.pio/build/*/ ; do
+            env=$(basename "$d")
+            [ -f "$d/firmware.bin" ] || continue
+            mkdir -p "out/$env"
+            cp "$d/firmware.bin" "$d/bootloader.bin" "$d/partitions.bin" "out/$env/"
+            python -m esptool --chip esp32 merge_bin -o "out/$env/SverTEF-$env-full.bin" \
+              --flash_mode qio --flash_freq 80m --flash_size 4MB \
+              0x1000 "$d/bootloader.bin" \
+              0x8000 "$d/partitions.bin" \
+              0xe000 "$BOOT_APP0" \
+              0x10000 "$d/firmware.bin"
+          done
+          SETUP=$(find unpacked -iname 'Setup_SverTEF*.bat' | head -n 1)
+          if [ -n "$SETUP" ]; then INST=$(dirname "$SETUP"); else INST=$(find unpacked -mindepth 1 -maxdepth 1 -type d | head -n 1); fi
+          mkdir -p out/installer
+          (cd "$INST" && tar cf - --exclude='./source' --exclude='*.zip' .) | (cd out/installer && tar xf -)
+          find out/installer -type f -name '*.bin' | while read -r b; do
+            low=$(echo "$b" | tr 'A-Z' 'a-z')
+            if echo "$low" | grep -qE 'dp[-_ ]?666|deepelec|sparkelec|raddy'; then src=out/dp666
+            elif echo "$low" | grep -qE 'generic|tef6686|universal|pe5pvb'; then src=out/generic
+            else src=out/dp666; fi
+            base=$(basename "$low")
+            case "$base" in
+              boot_app0.bin) echo "kept: $b" ;;
+              bootloader*) cp "$src/bootloader.bin" "$b"; echo "bootloader: $b <- $src" ;;
+              partitions*) cp "$src/partitions.bin" "$b"; echo "partitions: $b <- $src" ;;
+              *full*) cp "$src/SverTEF-$(basename "$src")-full.bin" "$b"; echo "full: $b <- $src" ;;
+              *) cp "$src/firmware.bin" "$b"; echo "app: $b <- $src" ;;
+            esac
+          done
+          (cd source && zip -qr ../out/SverTEF-source.zip . -x ".pio/*" -x "build/*")
+          VER=$(grep -oP 'MOD_VERSION "\K[^"]+' source/src/constants.h | head -n 1)
+          BLD=$(grep -oP 'MOD_BUILD \K[0-9]+' source/src/constants.h | head -n 1)
+          {
+            echo "SverTEF MOD $VER (build $BLD)"
+            echo "Дата сборки: $(date -u '+%d.%m.%Y %H:%M UTC')"
+            echo ""
+            echo "ФИКСЫ: часы без мигания; кнопка DX работает; установщик с правильными bootloader/partitions."
+            echo ""
+            echo "СОСТАВ: installer/ (установщик+бэкап+доки, прошивки свежие), dp666/, generic/,"
+            echo "SverTEF-source.zip (исходники этой сборки), SHA256SUMS.txt"
+            echo ""
+            echo "УСТАНОВКА: распаковать, backup_firmware.bat, Setup_SverTEF_MOD.bat, модель, COM-порт."
+            echo "Канал: t.me/SverTEF"
+          } > out/README.txt
+          cd out
+          find . -name '*.bin' -exec sha256sum {} + > SHA256SUMS.txt
+
+      - name: Publish source and chunks
+        run: |
+          rm -rf chunks
+          mkdir -p chunks
+          find source -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.ino' \) -size +40k \
+            | grep -v -E 'FONT|menugraphics|usa_stations|Tuner_Patch' \
+            | while read -r f; do
+                split -b 40000 -d -a 2 "$f" "chunks/$(basename "$f").part"
+              done
+          git add source chunks zip_contents.txt
+          git commit -m "Full release [skip ci]" || exit 0
+          git pull --rebase || true
+          git push || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SverTEF-release-final
+          path: out/
