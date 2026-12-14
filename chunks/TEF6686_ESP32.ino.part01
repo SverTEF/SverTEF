@@ -450,7 +450,7 @@
     num = GetNum();
     if (num != -1 && keylock) {
       if (screensavertriggered) WakeToSleep(REVERSE); else KeyLockFlash();
-    } else if (num == 127) NumpadBackspace();
+    } else if (num == 127 && DirectFrequencyEntryActive()) NumpadBackspace();
     else if (num != -1)
     {
       extrasUserActivity();
@@ -1152,5 +1152,4 @@ void ToggleSWMIBand(bool frequencyup) {
         SWMIBandPosold = SWMIBandPos;
         SWMIBandstring = (String) "" + SWMIBandPos + " m";
         frequency_AM = frequency_MIBand_11M == 0 ? FREQ_SW_11M_START : frequency_MIBand_11M;
-      } else {
-        SWMIBandPos 
+   

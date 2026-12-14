@@ -1565,7 +1565,7 @@ void loop() {
     num = GetNum();
     if (num != -1 && keylock) {
       if (screensavertriggered) WakeToSleep(REVERSE); else KeyLockFlash();
-    } else if (num == 127) NumpadBackspace();
+    } else if (num == 127 && DirectFrequencyEntryActive()) NumpadBackspace();
     else if (num != -1)
     {
       extrasUserActivity();
@@ -6169,7 +6169,7 @@ int GetNum(void) {
   away &= ~stuckMask;
 
   uint16_t active = away & usable;        // keys pressed right now
-  const bool dxClick = DXBackspaceClick(away & 0x0004, DirectFrequencyEntryActive() && !active);
+  const bool dxClick = DXBackspaceClick(away & 0x0004, !active);
 
   // Accept a state only when two consecutive samples agree (glitch filter, 25 ms poll).
   if (active != lastActive) {

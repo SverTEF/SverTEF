@@ -1,3 +1,4 @@
+writeByte(EE_BYTE_FM_NB, fmnb);
   EEPROM.writeByte(EE_BYTE_AUDIOMODE, audiomode);
   EEPROM.writeByte(EE_BYTE_TOUCH_ROTATING, touchrotating);
   EEPROM.writeByte(EE_BYTE_HARDWARE_MODEL, hardwaremodel);
@@ -544,7 +545,7 @@ int GetNum(void) {
   away &= ~stuckMask;
 
   uint16_t active = away & usable;        // keys pressed right now
-  const bool dxClick = DXBackspaceClick(away & 0x0004, DirectFrequencyEntryActive() && !active);
+  const bool dxClick = DXBackspaceClick(away & 0x0004, !active);
 
   // Accept a state only when two consecutive samples agree (glitch filter, 25 ms poll).
   if (active != lastActive) {

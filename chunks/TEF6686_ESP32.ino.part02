@@ -1,4 +1,5 @@
-= SW_MI_BAND_15M;
+   } else {
+        SWMIBandPos = SW_MI_BAND_15M;
         SWMIBandPosold = SWMIBandPos;
         SWMIBandstring = (String) "" + SWMIBandPos + " m";
         frequency_AM = frequency_MIBand_15M == 0 ? FREQ_SW_15M_END : frequency_MIBand_15M;
@@ -1147,4 +1148,4 @@ void ShowFreq(int mode) {
 
         if (mode == 0) {
           FrequencySprite.setTextDatum(TR_DATUM);
-          FrequencySprite.setTextColor(F
+        

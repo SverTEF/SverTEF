@@ -1,4 +1,4 @@
-ev = (monNow == SP_NONE) ? 0 : constrain(monNow / 10, 0, 80);
+? 0 : constrain(monNow / 10, 0, 80);
   int w = lev * 312 / 80;
   tft.fillRect(4, 82, w, 5, monColor(lev * 10));
   tft.fillRect(4 + w, 82, 312 - w, 5, GreyoutColor);
@@ -1227,3 +1227,4 @@ static void dxhDefaultsWrite() {              // "Сбросить всё" (the 
 
 static unsigned long dxhHoldMs() {
   static const uint16_t ms[4] = {1000, 2000, 3000, 5000};
+  return ms[x_dxhHold % 4

@@ -1,4 +1,4 @@
-reqColor, FreqColorSmooth, false);
+  FrequencySprite.setTextColor(FreqColor, FreqColorSmooth, false);
         } else {
           FrequencySprite.unloadFont();
           FrequencySprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
@@ -1042,6 +1042,4 @@ void BWSelectorClose(bool save) {
   if (save) {
     EEPROM.writeByte(EE_BYTE_IMSSET, iMSset);
     EEPROM.writeByte(EE_BYTE_EQSET, EQset);
-    cueConfirm();
-  } else {
-    BWset
+    cu

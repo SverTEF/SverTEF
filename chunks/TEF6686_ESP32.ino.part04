@@ -1,4 +1,6 @@
- = BWsetOpen;
+eConfirm();
+  } else {
+    BWset = BWsetOpen;
     doBW();  // the selector is still open, so this only brings the tuner back
     if (iMSset != iMSsetOpen || EQset != EQsetOpen) {
       iMSset = iMSsetOpen;
@@ -1157,4 +1159,4 @@ void endMenu() {
   EEPROM.writeByte(EE_BYTE_EONTA, eontaswitch);
   EEPROM.writeByte(EE_BYTE_SHOWMODULATION, showmodulation);
   EEPROM.writeByte(EE_BYTE_AM_NB, amnb);
-  EEPROM.writeByte(EE_BYTE_FM_NB, fmnb);
+  EEPROM.

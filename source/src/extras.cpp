@@ -5683,7 +5683,7 @@ static void bigClockUpdate() {
   String f = freqText(band, bandFrequency(band), true);
   String l1 = ps.length() ? ps : f;
   int16_t lev = SStatus < 0 ? 0 : SStatus;
-  String l2 = (ps.length() ? f : String(bandName(band))) + " · " + String(lev / 10) + "." + String(lev % 10) + " dBµV";
+  String l2 = (ps.length() ? f : String(bandName(band))) + " · " + String(lev / 10) + " dBµV";
   if (x_userMute) l2 += TR(" · без звука", " · muted");
   else if (band < BAND_GAP) l2 += (StereoToggle && radio.getStereoStatus()) ? " · ST" : " · MONO";
   else l2 += String(" · ") + bandName(band);

@@ -1,4 +1,4 @@
-(pos + 1), 10, 6, PrimaryColor, PrimaryColorSmooth, 16);
+Color, PrimaryColorSmooth, 16);
   tftPrint(ARIGHT, stationText(presets[pos].band, presets[pos].frequency), 312, 6, ActiveColor, ActiveColorSmooth, 16);
   neDrawBoxes(nm, cur);
   int selKey = neCharIdx(nm[cur]) - 1;          // -1: space (no key)
