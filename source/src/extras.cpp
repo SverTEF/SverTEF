@@ -5657,8 +5657,11 @@ static void bigClockUpdate() {
 
   // top line: date left, sleep timer / alarm right
   bool newYearMinute = valid && tmv.tm_mon == 0 && tmv.tm_mday == 1 && tmv.tm_hour == 0 && tmv.tm_min == 0;
+  bool svNY = valid && ((tmv.tm_mon == 11 && tmv.tm_mday >= 31) || (tmv.tm_mon == 0 && tmv.tm_mday == 1));
+  bool svXmas = valid && tmv.tm_mon == 0 && tmv.tm_mday == 7;
   String tl = !valid ? String(TR("Часы не установлены", "Clock is not set")) :
-              newYearMinute ? String(TR("С Новым годом!", "Happy New Year!")) : bcDateText(tmv);
+              (newYearMinute || svNY) ? String(TR("С Новым годом!", "Happy New Year!")) :
+              svXmas ? String(TR("С Рождеством!", "Merry Christmas!")) : bcDateText(tmv);
   String ta = x_alarmOn ? two(x_alarmHour) + ":" + two(x_alarmMin) : String("");
   String ts = sleepEnd ? String(TR("Сон ", "Off ")) + String(sleepMinutesLeft()) + TR("м", "m") : String("");
   String tr = ts + "|" + ta;
@@ -6813,6 +6816,45 @@ static void drawSnowflake(int x, int y, int r, uint16_t color) {
   tft.drawPixel(x, y, ActiveColor);
 }
 
+// ---- SverTEF fix 03: USB tools (screenshot + flash mode) --------------------
+#include <soc/soc.h>
+extern bool XDRGTKUSB, XDRGTKTCP, RDSSPYUSB, USBmode;
+static void svSendScreen() {
+  if (screenmute) { Serial.println("SVERR SCREEN-OFF"); return; }
+  static uint16_t row[320];
+  tft.readRect(0, 0, 320, 1, row);
+  bool blank = true;
+  for (int i = 0; i < 320; i++) if (row[i]) { blank = false; break; }
+  if (blank) { Serial.println("SVERR NOREAD"); return; }   // display MISO not wired
+  Serial.println("SVSHOT 320 240");
+  for (int y = 0; y < 240; y++) {
+    tft.readRect(0, y, 320, 1, row);
+    Serial.write((uint8_t *)row, 640);
+    yield();
+  }
+  Serial.println();
+  Serial.println("SVEND");
+}
+static void svBootMode() {
+  Serial.println("SVBOOT OK");
+  Serial.flush();
+  delay(200);
+  REG_SET_BIT(0x3FF4811C, 0x00000001);   // RTC_CNTL_OPTION1_REG: FORCE_DOWNLOAD_BOOT
+  esp_restart();
+}
+void svSerialPoll() {
+  if (XDRGTKUSB || XDRGTKTCP || RDSSPYUSB || USBmode) return;
+  static const char *c1 = "SVSHOT";
+  static const char *c2 = "SVBOOT";
+  static byte m1 = 0, m2 = 0;
+  while (Serial.available()) {
+    char c = (char)Serial.read();
+    m1 = (c == c1[m1]) ? m1 + 1 : (c == c1[0] ? 1 : 0);
+    m2 = (c == c2[m2]) ? m2 + 1 : (c == c2[0] ? 1 : 0);
+    if (m1 >= 6) { m1 = 0; svSendScreen(); }
+    if (m2 >= 6) { m2 = 0; svBootMode(); }
+  }
+}
 void extrasDrawMascot(int x, int y) {
   drawSnowflake(x + 11, y + 11, 8, SecondaryColor);
 }

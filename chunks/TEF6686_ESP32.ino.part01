@@ -475,6 +475,7 @@
     }
   }
 
+  { extern void svSerialPoll(); svSerialPoll(); }   // SverTEF fix 03: USB screenshot / flash mode
   if (screensaverset > 0 && !screensavertriggered && !BWtune && !freqkeypadtune && !freqBandPicker && !menu && millis() >= screensavertimer + 1000 * screensaverOptions[screensaverset]) WakeToSleep(true);
 }
 
@@ -1150,6 +1151,4 @@ void ToggleSWMIBand(bool frequencyup) {
       if (frequencyup) {
         SWMIBandPos = SW_MI_BAND_11M;
         SWMIBandPosold = SWMIBandPos;
-        SWMIBandstring = (String) "" + SWMIBandPos + " m";
-        frequency_AM = frequency_MIBand_11M == 0 ? FREQ_SW_11M_START : frequency_MIBand_11M;
-   
+        SWMIBandstring = (String) "" + SWMIBandPos + " m

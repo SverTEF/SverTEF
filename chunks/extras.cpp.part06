@@ -1,4 +1,9 @@
-? 0 : constrain(monNow / 10, 0, 80);
+dColor);
+    tftPrint(ARIGHT, freqText(band, bandFrequency(band), true), 314, 50, ActiveColor, ActiveColorSmooth, 16);
+    if (ps.length()) tftPrint(ARIGHT, ps, 314, 64, RDSColor, RDSColorSmooth, 16);
+  }
+  // bar with the maximum
+  int lev = (monNow == SP_NONE) ? 0 : constrain(monNow / 10, 0, 80);
   int w = lev * 312 / 80;
   tft.fillRect(4, 82, w, 5, monColor(lev * 10));
   tft.fillRect(4 + w, 82, 312 - w, 5, GreyoutColor);
@@ -924,6 +929,45 @@ static void drawSnowflake(int x, int y, int r, uint16_t color) {
   tft.drawPixel(x, y, ActiveColor);
 }
 
+// ---- SverTEF fix 03: USB tools (screenshot + flash mode) --------------------
+#include <soc/soc.h>
+extern bool XDRGTKUSB, XDRGTKTCP, RDSSPYUSB, USBmode;
+static void svSendScreen() {
+  if (screenmute) { Serial.println("SVERR SCREEN-OFF"); return; }
+  static uint16_t row[320];
+  tft.readRect(0, 0, 320, 1, row);
+  bool blank = true;
+  for (int i = 0; i < 320; i++) if (row[i]) { blank = false; break; }
+  if (blank) { Serial.println("SVERR NOREAD"); return; }   // display MISO not wired
+  Serial.println("SVSHOT 320 240");
+  for (int y = 0; y < 240; y++) {
+    tft.readRect(0, y, 320, 1, row);
+    Serial.write((uint8_t *)row, 640);
+    yield();
+  }
+  Serial.println();
+  Serial.println("SVEND");
+}
+static void svBootMode() {
+  Serial.println("SVBOOT OK");
+  Serial.flush();
+  delay(200);
+  REG_SET_BIT(0x3FF4811C, 0x00000001);   // RTC_CNTL_OPTION1_REG: FORCE_DOWNLOAD_BOOT
+  esp_restart();
+}
+void svSerialPoll() {
+  if (XDRGTKUSB || XDRGTKTCP || RDSSPYUSB || USBmode) return;
+  static const char *c1 = "SVSHOT";
+  static const char *c2 = "SVBOOT";
+  static byte m1 = 0, m2 = 0;
+  while (Serial.available()) {
+    char c = (char)Serial.read();
+    m1 = (c == c1[m1]) ? m1 + 1 : (c == c1[0] ? 1 : 0);
+    m2 = (c == c2[m2]) ? m2 + 1 : (c == c2[0] ? 1 : 0);
+    if (m1 >= 6) { m1 = 0; svSendScreen(); }
+    if (m2 >= 6) { m2 = 0; svBootMode(); }
+  }
+}
 void extrasDrawMascot(int x, int y) {
   drawSnowflake(x + 11, y + 11, 8, SecondaryColor);
 }
@@ -1187,44 +1231,4 @@ static bool dxhSave() {
 
 // save a little later (several changes, one write); the earliest wish wins
 static void dxhSaveSoon(unsigned long ms) {
-  unsigned long t = millis() + ms;
-  if (t == 0) t = 1;
-  if (!dxhSaveAt || (long)(t - dxhSaveAt) < 0) dxhSaveAt = t;
-}
-
-// ---- 1.5: settings (EEPROM; 0xFF = default) ----
-static void dxhLoadSettings() {
-  byte v;
-  v = EEPROM.readByte(EE_BYTE_X_DXHON);   x_dxhOn = (v == 0) ? 0 : 1;
-  v = EEPROM.readByte(EE_BYTE_X_DXHBEEP); x_dxhBeep = (v == 1) ? 1 : 0;
-  v = EEPROM.readByte(EE_BYTE_X_DXHHOLD); x_dxhHold = (v <= 3) ? v : 1;
-  v = EEPROM.readByte(EE_BYTE_X_DXHMIN);  x_dxhMin = (v <= 3) ? v : 0;
-  v = EEPROM.readByte(EE_BYTE_X_DXHSCAN); x_dxhScan = (v == 1) ? 1 : 0;
-  v = EEPROM.readByte(EE_BYTE_X_DXHSHOW); x_dxhShow = (v <= 2) ? v : 1;
-  v = EEPROM.readByte(EE_BYTE_X_DXHNORDS); x_dxhNoRds = (v <= 3) ? v : 2;
-}
-
-static void dxhSaveSettings() {
-  EEPROM.writeByte(EE_BYTE_X_DXHON, x_dxhOn);
-  EEPROM.writeByte(EE_BYTE_X_DXHBEEP, x_dxhBeep);
-  EEPROM.writeByte(EE_BYTE_X_DXHHOLD, x_dxhHold);
-  EEPROM.writeByte(EE_BYTE_X_DXHMIN, x_dxhMin);
-  EEPROM.writeByte(EE_BYTE_X_DXHSCAN, x_dxhScan);
-  EEPROM.writeByte(EE_BYTE_X_DXHSHOW, x_dxhShow);
-  EEPROM.writeByte(EE_BYTE_X_DXHNORDS, x_dxhNoRds);
-  EEPROM.commit();
-}
-
-static void dxhDefaultsWrite() {              // "Сбросить всё" (the journal itself stays)
-  EEPROM.writeByte(EE_BYTE_X_DXHON, 1);
-  EEPROM.writeByte(EE_BYTE_X_DXHBEEP, 0);
-  EEPROM.writeByte(EE_BYTE_X_DXHHOLD, 1);
-  EEPROM.writeByte(EE_BYTE_X_DXHMIN, 0);
-  EEPROM.writeByte(EE_BYTE_X_DXHSCAN, 0);
-  EEPROM.writeByte(EE_BYTE_X_DXHSHOW, 1);
-  EEPROM.writeByte(EE_BYTE_X_DXHNORDS, 2);
-}
-
-static unsigned long dxhHoldMs() {
-  static const uint16_t ms[4] = {1000, 2000, 3000, 5000};
-  return ms[x_dxhHold % 4
+  unsigned long t =

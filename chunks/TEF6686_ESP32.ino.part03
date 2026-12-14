@@ -1,4 +1,8 @@
-  FrequencySprite.setTextColor(FreqColor, FreqColorSmooth, false);
+kgroundColor);
+
+        if (mode == 0) {
+          FrequencySprite.setTextDatum(TR_DATUM);
+          FrequencySprite.setTextColor(FreqColor, FreqColorSmooth, false);
         } else {
           FrequencySprite.unloadFont();
           FrequencySprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
@@ -1039,7 +1043,4 @@ void BWSelectorToggle(bool ims) {
 }
 
 void BWSelectorClose(bool save) {
-  if (save) {
-    EEPROM.writeByte(EE_BYTE_IMSSET, iMSset);
-    EEPROM.writeByte(EE_BYTE_EQSET, EQset);
-    cu
+  if (save)

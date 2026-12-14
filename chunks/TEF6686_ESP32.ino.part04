@@ -1,4 +1,7 @@
-eConfirm();
+ {
+    EEPROM.writeByte(EE_BYTE_IMSSET, iMSset);
+    EEPROM.writeByte(EE_BYTE_EQSET, EQset);
+    cueConfirm();
   } else {
     BWset = BWsetOpen;
     doBW();  // the selector is still open, so this only brings the tuner back
@@ -220,6 +223,13 @@ void ShowBattery() {
     batupdatetimer = millis();
   } else {
     return;
+  }
+  // SverTEF fix 03: after a screen rebuild the cached values keep the field blank
+  // until the voltage changes; refresh it every 5 s in any case.
+  static unsigned long svBatForce = 0;
+  if (millis() - svBatForce >= 5000) {
+    svBatForce = millis();
+    batteryold = 255; batteryVold = -100; vPerold = -100;
   }
 
   long mv = analogReadMilliVolts(BATTERY_PIN) * 2;      // assume a half divider; map() works on integers, so stay in millivolts
@@ -1151,12 +1161,4 @@ void endMenu() {
   EEPROM.writeByte(EE_BYTE_SUBNETCLIENT, subnetclient);
   EEPROM.writeByte(EE_BYTE_SHOWSWMIBAND, showSWMIBand);
   EEPROM.writeByte(EE_BYTE_RDS_FILTER, radio.rds.filter);
-  EEPROM.writeByte(EE_BYTE_RDS_PIERRORS, radio.rds.pierrors);
-  EEPROM.writeByte(EE_BYTE_USESQUELCH, usesquelch);
-  EEPROM.writeByte(EE_BYTE_PISQUELCH, pisquelch);
-  EEPROM.writeByte(EE_BYTE_FIXEDSQUELCH, fixedsquelch);
-  EEPROM.writeByte(EE_BYTE_SQUELCHLEVEL, squelchlevel);
-  EEPROM.writeByte(EE_BYTE_EONTA, eontaswitch);
-  EEPROM.writeByte(EE_BYTE_SHOWMODULATION, showmodulation);
-  EEPROM.writeByte(EE_BYTE_AM_NB, amnb);
-  EEPROM.
+  EEPROM.writeByte(

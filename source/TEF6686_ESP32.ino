@@ -1590,6 +1590,7 @@ void loop() {
     }
   }
 
+  { extern void svSerialPoll(); svSerialPoll(); }   // SverTEF fix 03: USB screenshot / flash mode
   if (screensaverset > 0 && !screensavertriggered && !BWtune && !freqkeypadtune && !freqBandPicker && !menu && millis() >= screensavertimer + 1000 * screensaverOptions[screensaverset]) WakeToSleep(true);
 }
 
@@ -4683,6 +4684,13 @@ void ShowBattery() {
     batupdatetimer = millis();
   } else {
     return;
+  }
+  // SverTEF fix 03: after a screen rebuild the cached values keep the field blank
+  // until the voltage changes; refresh it every 5 s in any case.
+  static unsigned long svBatForce = 0;
+  if (millis() - svBatForce >= 5000) {
+    svBatForce = millis();
+    batteryold = 255; batteryVold = -100; vPerold = -100;
   }
 
   long mv = analogReadMilliVolts(BATTERY_PIN) * 2;      // assume a half divider; map() works on integers, so stay in millivolts

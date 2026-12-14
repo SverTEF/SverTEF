@@ -1,4 +1,12 @@
-writeByte(EE_BYTE_FM_NB, fmnb);
+EE_BYTE_RDS_PIERRORS, radio.rds.pierrors);
+  EEPROM.writeByte(EE_BYTE_USESQUELCH, usesquelch);
+  EEPROM.writeByte(EE_BYTE_PISQUELCH, pisquelch);
+  EEPROM.writeByte(EE_BYTE_FIXEDSQUELCH, fixedsquelch);
+  EEPROM.writeByte(EE_BYTE_SQUELCHLEVEL, squelchlevel);
+  EEPROM.writeByte(EE_BYTE_EONTA, eontaswitch);
+  EEPROM.writeByte(EE_BYTE_SHOWMODULATION, showmodulation);
+  EEPROM.writeByte(EE_BYTE_AM_NB, amnb);
+  EEPROM.writeByte(EE_BYTE_FM_NB, fmnb);
   EEPROM.writeByte(EE_BYTE_AUDIOMODE, audiomode);
   EEPROM.writeByte(EE_BYTE_TOUCH_ROTATING, touchrotating);
   EEPROM.writeByte(EE_BYTE_HARDWARE_MODEL, hardwaremodel);

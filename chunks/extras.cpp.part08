@@ -1,4 +1,52 @@
-Color, PrimaryColorSmooth, 16);
+if (rotary != 0) {
+    int r = rotary;
+    rotary = 0;
+    return (r == -1) ? 1 : -1;               // -1 is "up" in this firmware
+  }
+  if (wzPressed(x_pinRot)) return 10;
+  if (wzPressed(x_pinBW)) return 11;
+  if (wzPressed(x_pinMode)) return 12;
+  if (wzPressed(x_pinBand)) return 13;
+  if (hardwaremodel == PORTABLE_TOUCH_ILI9341 && tft.getTouchRawZ() > 100) {
+    uint16_t x = 0, y = 0;
+    bool ok = extrasTouchSample(&x, &y);
+    unsigned long t0 = millis();
+    while (tft.getTouchRawZ() > 100 && millis() - t0 < 5000) delay(10);
+    delay(30);
+    if (!ok) return 0;
+    tx = x;
+    ty = y;
+    return 20;
+  }
+#ifdef DEEPELEC_DP_66X
+  if (digitalRead(14) == LOW || extrasKeypadPollDue()) {   // keypad interrupt (EXT_IRQ), 1.5.1: or polled
+    int num = GetNum();
+    if (num >= 0 && num <= 9) return 30 + num;
+    if (num == 13) return 12;
+    if (num == 127) return 14;                // v1.4: DX = backspace
+  }
+#endif
+  return 0;
+}
+
+static bool memNameEdit(byte pos) {
+  wzWaitRelease();
+  char nm[9];
+  // the stored name as editable Latin capitals (Cyrillic transliterated)
+  extrasCellNameStore(cellNameRaw(presets[pos].RDSPS), nm);
+  bool any = false;
+  for (byte k = 0; k < 8; k++) {
+    char c = nm[k];
+    if (c == 0) any = true;
+    if (any) c = ' ';
+    if (c >= 'a' && c <= 'z') c -= 32;        // the keyboard has capitals only
+    if (c != ' ' && neCharIdx(c) == 0) c = ' ';   // characters the keyboard does not have
+    nm[k] = c;
+  }
+  nm[8] = 0;
+  byte cur = 0;
+  uiMenuBg(tft, 0, 0);
+  tftPrint(ALEFT, String(TR("ИМЯ ЯЧЕЙКИ ", "NAME OF CELL ")) + String(pos + 1), 10, 6, PrimaryColor, PrimaryColorSmooth, 16);
   tftPrint(ARIGHT, stationText(presets[pos].band, presets[pos].frequency), 312, 6, ActiveColor, ActiveColorSmooth, 16);
   neDrawBoxes(nm, cur);
   int selKey = neCharIdx(nm[cur]) - 1;          // -1: space (no key)

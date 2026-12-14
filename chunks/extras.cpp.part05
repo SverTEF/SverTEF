@@ -879,8 +879,11 @@ static void bigClockUpdate() {
 
   // top line: date left, sleep timer / alarm right
   bool newYearMinute = valid && tmv.tm_mon == 0 && tmv.tm_mday == 1 && tmv.tm_hour == 0 && tmv.tm_min == 0;
+  bool svNY = valid && ((tmv.tm_mon == 11 && tmv.tm_mday >= 31) || (tmv.tm_mon == 0 && tmv.tm_mday == 1));
+  bool svXmas = valid && tmv.tm_mon == 0 && tmv.tm_mday == 7;
   String tl = !valid ? String(TR("Часы не установлены", "Clock is not set")) :
-              newYearMinute ? String(TR("С Новым годом!", "Happy New Year!")) : bcDateText(tmv);
+              (newYearMinute || svNY) ? String(TR("С Новым годом!", "Happy New Year!")) :
+              svXmas ? String(TR("С Рождеством!", "Merry Christmas!")) : bcDateText(tmv);
   String ta = x_alarmOn ? two(x_alarmHour) + ":" + two(x_alarmMin) : String("");
   String ts = sleepEnd ? String(TR("Сон ", "Off ")) + String(sleepMinutesLeft()) + TR("м", "m") : String("");
   String tr = ts + "|" + ta;
@@ -1104,9 +1107,4 @@ static void monDrawPanel(bool force) {
   String top = freqText(band, bandFrequency(band), true) + "|" + ps;
   if (force || top != monOldTop) {
     monOldTop = top;
-    tft.fillRect(222, 50, 96, 30, BackgroundColor);
-    tftPrint(ARIGHT, freqText(band, bandFrequency(band), true), 314, 50, ActiveColor, ActiveColorSmooth, 16);
-    if (ps.length()) tftPrint(ARIGHT, ps, 314, 64, RDSColor, RDSColorSmooth, 16);
-  }
-  // bar with the maximum
-  int lev = (monNow == SP_NONE) 
+    tft.fillRect(222, 50, 96, 30, Backgroun

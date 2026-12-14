@@ -1,4 +1,6 @@
-   } else {
+";
+        frequency_AM = frequency_MIBand_11M == 0 ? FREQ_SW_11M_START : frequency_MIBand_11M;
+      } else {
         SWMIBandPos = SW_MI_BAND_15M;
         SWMIBandPosold = SWMIBandPos;
         SWMIBandstring = (String) "" + SWMIBandPos + " m";
@@ -1144,8 +1146,4 @@ void ShowFreq(int mode) {
       } else {
         FrequencySprite.loadFont(freqFontData());
 
-        FrequencySprite.fillSprite(BackgroundColor);
-
-        if (mode == 0) {
-          FrequencySprite.setTextDatum(TR_DATUM);
-        
+        FrequencySprite.fillSprite(Bac
