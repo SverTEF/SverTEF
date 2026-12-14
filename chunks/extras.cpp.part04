@@ -1,0 +1,978 @@
+", "The radio restarts, then the"), 160, 128, SecondaryColor, SecondaryColorSmooth, 16);
+  tftPrint(ACENTER, TR("откроется первая настройка.", "first setup opens."), 160, 146, SecondaryColor, SecondaryColorSmooth, 16);
+  if (hardwaremodel == PORTABLE_TOUCH_ILI9341) {
+    uiButton(tft, 14, 182, 120, 40);
+    tftPrint(ACENTER, TR("Отмена", "Cancel"), 74, 192, ActiveColor, ui_bMid, 16);
+    uiButton(tft, 186, 182, 120, 40);
+    tftPrint(ACENTER, TR("Сбросить", "Reset"), 246, 192, SignificantColor, ui_bMid, 16);
+  } else {
+    tftPrint(ACENTER, TR("Нажать энкодер - сбросить", "Press the knob: reset"), 160, 186, ActiveColor, ActiveColorSmooth, 16);
+    tftPrint(ACENTER, TR("MODE - отмена", "MODE - cancel"), 160, 206, GreyoutColor, BackgroundColor, 16);
+  }
+  for (;;) {
+    int in = wzInput();
+    if (in == -2) break;                     // cancel
+    if (in == 2) {
+      uiMenuBg(tft, 0, 0);
+      tftPrint(ACENTER, TR("Сброс...", "Resetting..."), 160, 100, PrimaryColor, PrimaryColorSmooth, 28);
+      radio.setMute();
+      DefaultSettings();
+      delay(500);
+      ESP.restart();
+    }
+    delay(5);
+  }
+  rotary = 0;
+  touch_detect = false;
+  firstTouchHandled = false;
+}
+
+// ---------------------------------------------------------------------------
+//  Spectrum / bandscope  (v1.3 layout)
+//
+//   y   0..26  PTY                                        status
+//   y  28..78  big frequency            unit   stereo   level dBuV
+//   y  80..84  signal bar
+//   y  86..116 PS                                              PI
+//   y 117..136 radio text
+//   y 139..212 spectrum (bars / line, or bars + waterfall)
+//   y 214..230 frequency labels
+//
+//  The cursor is the tuned frequency: turning the knob (or dragging on the
+//  plot) retunes at once, so audio and RDS follow in real time. A scan is
+//  short (~0.6 s on FM) and runs on demand (knob press / tap on the panel)
+//  or automatically every N seconds (settings page "Спектр FM").
+// ---------------------------------------------------------------------------
+#define SP_X0      24
+#define SP_W       292
+#define SP_YT      139
+#define SP_BOTTOM  212
+#define SP_LABELY  214
+#define SP_MAXPTS  512
+#define SP_NONE    (-32000)
+#define WF_TOP     166
+#define WF_H       (SP_BOTTOM - WF_TOP)
+
+static int16_t spLevel[SP_MAXPTS];
+static int16_t spPeak[SP_MAXPTS];
+static int16_t spPrev[SP_MAXPTS];           // level of the previous scan (compare scans)
+#define SP_DELTA 50                         // 5 dB: change shown in colour
+#define SP_FLOOR 150                        // below 15 dBuV on both scans: noise, not shown
+#define SP_GAIN 0x2F2B                      // green: stronger
+#define SP_NEW  0x2B7F                      // blue: a new station (nothing there before)
+#define SP_LOST 0xE9C7                      // red: gone or weaker
+static uint16_t spN = 0, spIdx = 0, spCursor = 0, spListen = 0;
+static unsigned int spLo = 0, spStep = 1, spListenFreq = 0;
+static unsigned int spBandLo = 0, spBandHi = 0, spSpan = 0;
+static bool spFreqEntry = false;
+static bool spAM = false, spSweeping = false, spWasMuted = false, spAutoOn = true;
+static byte spAmPhase = 0;
+static unsigned long spTimer = 0, spLastRotary = 0, spLastTune = 0, spPanelTimer = 0, spStereoTimer = 0;
+static uint32_t spSweepCount = 0;
+static int spYB = SP_BOTTOM;
+static int spH = SP_BOTTOM - SP_YT;
+static int spLmax = 800;
+static byte spViewNow = 0;
+static TFT_eSprite *spWF = nullptr;
+static unsigned long spLiveT = 0;            // live mode: time of the last single check
+
+// panel cache (redraw only what changed)
+static String spOldPS, spOldPI, spOldPTY, spOldRT;
+static int spOldLevel = -1000;
+static int8_t spOldStereo = -1;
+static unsigned int spOldFreq = 0;
+// build 20: radiotext ticker and reception rating
+static String spRT;
+static int spRTW = 0, spRTX = 0;
+static unsigned long spRTT = 0, spRTHold = 0;
+static uint16_t spUSN = 0, spWAM = 0;        // FM: noise and multipath of the listened channel, 0.1 %
+static int spRateAvg = -1000, spQAvg = 0;
+static int8_t spRateBase = -1, spRateShown = -1;
+
+static const unsigned long spAutoMs[] = {0, 150, 10000, 30000, 60000, 1000};   // 0 = off, 5 = every second
+static const unsigned long spAutoMsAM[] = {0, 10000, 30000, 60000};             // AM spectrum page
+static const byte spDwellAM[] = {25, 40, 80};                                     // ms per AM point
+
+static byte spMarks() {                     // compare scans: 0 off, 1 maxima, 2 previous scan
+  return spAM ? x_amMarks : x_spPeaks;
+}
+
+static unsigned long spAutoIv() {           // automatic refresh interval, 0 = off
+  return spAM ? spAutoMsAM[x_amAuto % 4] : spAutoMs[x_spPause % 6];
+}
+static String spOldStatus, spNotice;
+static unsigned long spNoticeUntil = 0;
+
+// "every second" on FM: the scan runs without muting, one point at a time
+static bool spLive() {
+  return x_spPause == 5 && !spAM;
+}
+
+static bool spSweepingNow() {
+  return spectrumActive && spSweeping;
+}
+
+static unsigned int spFreq(uint16_t i) {
+  return spLo + (unsigned int)i * spStep;
+}
+
+static uint16_t spIndexOf(unsigned int f) {
+  if (f <= spLo) return 0;
+  uint32_t i = (f - spLo + spStep / 2) / spStep;
+  if (i >= spN) i = spN - 1;
+  return (uint16_t)i;
+}
+
+static int spColW() {
+  int w = SP_W / (spN ? spN : 1);
+  return w < 1 ? 1 : w;
+}
+
+static int spColX(uint16_t i) {
+  if (spN < 2) return SP_X0;
+  int w = spColW();
+  return SP_X0 + (int)((int32_t)i * (SP_W - w) / (spN - 1));
+}
+
+static int spLevY(int16_t lev) {
+  if (lev < 0) lev = 0;
+  if (lev > spLmax) lev = spLmax;
+  return spYB - (int)((int32_t)lev * spH / spLmax);
+}
+
+static int spLevelColor(int16_t lev) {
+  int32_t t = (int32_t)lev * 800 / spLmax;
+  if (t >= 600) return SignificantColor;
+  if (t >= 400) return PrimaryColor;
+  if (t >= 150) return InsignificantColor;
+  return GreyoutColor;
+}
+
+static uint16_t spHeat(int16_t lev) {
+  if (lev < 0) lev = 0;
+  if (lev > spLmax) lev = spLmax;
+  int t = (int)((int32_t)lev * 1023 / spLmax);
+  int seg = t >> 8, f = t & 255;
+  uint8_t r, g, b;
+  switch (seg) {
+    case 0:  r = 0;   g = 0;       b = f;        break;
+    case 1:  r = 0;   g = f;       b = 255;      break;
+    case 2:  r = f;   g = 255;     b = 255 - f;  break;
+    default: r = 255; g = 255 - f; b = 0;        break;
+  }
+  return tft.color565(r, g, b);
+}
+
+// ---- gradient view (v1.3 build 14), like the spectrum of FM-DX Webserver:
+// the levels are joined into a smooth filled area, coloured by height (blue
+// at the bottom, green, yellow, red at the top), with a white outline on top.
+// "Compare scans: colour changes" fills each column in the theme colour when
+// the level stayed, bright green when it rose and red when it fell by 5 dB or
+// more (build 16: the whole column, it reads at a glance). "Maxima" keeps the
+// colour by level and adds a dotted pink line where the maximum is higher.
+// Each pixel column is built in a buffer and sent with one pushImage().
+#define SP_REFCOL 0xFB7C                    // pink: previous scan / maxima
+static uint16_t spGrad[SP_BOTTOM - SP_YT + 1];
+static uint16_t spColBuf[SP_BOTTOM - SP_YT + 1];
+
+// unchanged parts in "compare: changes" mode: the theme's signal scale colour, a bit dimmer.
+// v1.4.1: themes with a green scale (Мегатрон, Лес ...) showed "as before" in
+// the same green as "stronger" - then the next theme colour that is not
+// green / red / blue is used (or light grey).
+static byte spHueClass(uint16_t c) {          // 1 green, 2 red, 3 blue, 0 other
+  int r = ((c >> 11) & 31) << 3, g = ((c >> 5) & 63) << 2, b = (c & 31) << 3;
+  if (g > r + 40 && g > b + 40) return 1;
+  if (r > g + 70 && r > b + 50) return 2;
+  if (b > r + 60 && b > g + 30) return 3;
+  return 0;
+}
+
+static uint16_t spBaseColor() {
+  const uint16_t cand[] = {(uint16_t)BarInsignificantColor, (uint16_t)PrimaryColor, (uint16_t)ActiveColor, (uint16_t)SecondaryColor};
+  for (uint16_t c : cand) {
+    uint16_t m = mix565(BackgroundColor, c, 200);
+    if (spHueClass(m) == 0 && abs((int)luma565(m) - (int)luma565(BackgroundColor)) > 60) return m;
+  }
+  return mix565(BackgroundColor, 0xBDF7, 200);
+}
+
+// +2 new (below SP_FLOOR before, a signal now), +1 stronger, -1 weaker / gone,
+// 0 unchanged (or only noise)
+static int8_t spTrend(int16_t lev, int16_t ref) {
+  if (ref == SP_NONE) return 0;
+  int16_t lc = (lev == SP_NONE) ? 0 : lev;
+  if (max(lc, ref) < SP_FLOOR) return 0;
+  if (lc - ref >= SP_DELTA) return (ref < SP_FLOOR) ? 2 : 1;
+  if (ref - lc >= SP_DELTA) return -1;
+  return 0;
+}
+
+static uint16_t spTrendColor(int8_t tr, uint16_t base) {
+  switch (tr) {
+    case 2: return SP_NEW;                   // blue: a new frequency
+    case 1: return SP_GAIN;                  // bright green: stronger
+    case -1: return SP_LOST;                 // red: weaker / gone
+    default: return base;                    // theme colour: as before
+  }
+}
+
+static bool spGradView() {
+  return spViewNow == 3;                    // filled view; old waterfall value 2 is migrated
+}
+
+static uint16_t spGradColor(int t) {        // t: 0 bottom .. 1023 top
+  static const int16_t st[][4] = {
+    {0, 0, 40, 170}, {110, 0, 110, 255}, {230, 0, 200, 220}, {370, 20, 210, 60},
+    {520, 150, 225, 0}, {650, 255, 215, 0}, {790, 255, 120, 0}, {910, 255, 40, 40}, {1023, 255, 20, 60}
+  };
+  byte k = 0;
+  while (k < 7 && t > st[k + 1][0]) k++;
+  int span = st[k + 1][0] - st[k][0];
+  int f = constrain(t - st[k][0], 0, span);
+  int r = st[k][1] + (st[k + 1][1] - st[k][1]) * f / span;
+  int g = st[k][2] + (st[k + 1][2] - st[k][2]) * f / span;
+  int b = st[k][3] + (st[k + 1][3] - st[k][3]) * f / span;
+  return tft.color565(r, g, b);
+}
+
+static void spGradInit() {
+  for (int r = 0; r < spH; r++) spGrad[r] = spGradColor((int32_t)(spH - 1 - r) * 1023 / max(1, spH - 1));
+}
+
+static int spCenterX(uint16_t i) {
+  int w = spColW();
+  return spColX(i) + ((w >= 3) ? w - 1 : w) / 2;
+}
+
+// level at a pixel column, linear between the points around it
+static int16_t spLevelAtX(const int16_t *arr, int x) {
+  if (spN == 0) return SP_NONE;
+  if (spN == 1 || x <= spCenterX(0)) return arr[0];
+  if (x >= spCenterX(spN - 1)) return arr[spN - 1];
+  int32_t i = (int32_t)(x - SP_X0) * (spN - 1) / SP_W;
+  if (i < 0) i = 0;
+  if (i > spN - 2) i = spN - 2;
+  while (i > 0 && spCenterX(i) > x) i--;
+  while (i < spN - 2 && spCenterX(i + 1) <= x) i++;
+  int16_t a = arr[i], b = arr[i + 1];
+  if (a == SP_NONE) return b;
+  if (b == SP_NONE) return a;
+  int ca = spCenterX(i), cb = spCenterX(i + 1);
+  if (cb <= ca) return a;
+  return a + (int32_t)(b - a) * (x - ca) / (cb - ca);
+}
+
+static void spDrawPixelCol(int x, byte marks, int cx) {
+  int h = spH;
+  for (int r = 0; r < h; r++) spColBuf[r] = BackgroundColor;
+  if (x_spGrid && (x & 3) == 0) {
+    for (int g = 200; g < spLmax; g += 200) spColBuf[spLevY(g) - SP_YT] = GreyoutColor;
+  }
+  int16_t lev = spLevelAtX(spLevel, x);
+  int16_t lc = (lev == SP_NONE) ? 0 : lev;
+  int yt = spLevY(lc) - SP_YT;                // top of the fill (h = empty)
+  if (marks == 2) {                           // colour by change, the whole column:
+    int8_t tr = spTrend(lev, spLevelAtX(spPrev, x));   // theme colour = as before, green = up, red = down
+    uint16_t col = spTrendColor(tr, spBaseColor());
+    if (lc > 0) for (int r = yt; r < h; r++) spColBuf[r] = col;
+  } else if (lc > 0) {
+    for (int r = yt; r < h; r++) spColBuf[r] = spGrad[r];   // colour by level
+  }
+  if (lc > 0) {                               // white outline, 2 px
+    int16_t lp = (x > SP_X0) ? spLevelAtX(spLevel, x - 1) : lev;
+    int yp = (lp != SP_NONE && lp > 0) ? spLevY(lp) - SP_YT : yt;
+    for (int r = max(0, min(yt, yp)); r <= max(yt, yp) + 1 && r < h; r++) spColBuf[r] = 0xFFFF;
+  }
+  if (marks == 1 && (x & 1) == 0) {           // maxima: dotted pink line where they differ
+    int16_t rl = spLevelAtX(spPeak, x);
+    if (rl != SP_NONE && rl > 0 && rl - lc >= SP_DELTA && rl >= SP_FLOOR) {
+      int16_t rp = (x > SP_X0) ? spLevelAtX(spPeak, x - 1) : rl;
+      int yr = spLevY(rl) - SP_YT;
+      int yq = (rp != SP_NONE) ? spLevY(rp) - SP_YT : yr;
+      for (int r = max(0, min(yr, yq)); r <= max(yr, yq) && r < h; r++) spColBuf[r] = SP_REFCOL;
+    }
+  }
+  if (x == cx) {
+    for (int r = 6; r < h; r += 3) spColBuf[r] = ActiveColor;
+  }
+  tft.pushImage(x, SP_YT, 1, h, spColBuf);
+}
+
+// cursor mark above the plot. Build 20: clipped to the plot - at the first
+// and last point its corners stuck out over the edges, where nothing redraws
+// them, and stayed there as small squares after the cursor moved on.
+static void spCursorTri(int cx) {
+  tft.fillTriangle(cx - 3, SP_YT, cx + 3, SP_YT, cx, SP_YT + 5, FreqColor);
+  if (cx - 3 < SP_X0) tft.fillRect(cx - 3, SP_YT, SP_X0 - (cx - 3), 6, BackgroundColor);
+  int xr = SP_X0 + SP_W;
+  if (cx + 3 >= xr) tft.fillRect(xr, SP_YT, min(cx + 4, 319) - xr, 6, BackgroundColor);
+}
+
+// the pixel columns that belong to point i (half way to the neighbours)
+static void spDrawGradRange(uint16_t i) {
+  int xa = (i == 0) ? SP_X0 : (spCenterX(i - 1) + spCenterX(i) + 1) / 2;
+  int xb = (i + 1 >= spN) ? SP_X0 + SP_W : (spCenterX(i) + spCenterX(i + 1) + 1) / 2;
+  byte marks = spMarks();
+  int cx = (spCursor < spN) ? spCenterX(spCursor) : -100;
+  for (int x = xa; x < xb; x++) spDrawPixelCol(x, marks, cx);
+  if (cx + 4 >= xa && cx - 4 < xb) spCursorTri(cx);
+}
+
+static void spDrawColumn(uint16_t i) {
+  if (i >= spN) return;
+  if (spGradView()) {
+    spDrawGradRange(i);
+    return;
+  }
+  int x = spColX(i);
+  int w = spColW();
+  int wd = (w >= 3) ? w - 1 : w;
+  tft.fillRect(x, SP_YT, wd, spH, BackgroundColor);
+
+  if (x_spGrid) {
+    for (int g = 200; g < spLmax; g += 200) {
+      int y = spLevY(g);
+      for (int xx = x; xx < x + wd; xx++) if ((xx & 3) == 0) tft.drawPixel(xx, y, GreyoutColor);
+    }
+  }
+
+  byte marks = spMarks();
+  int16_t lev = spLevel[i];
+  int16_t ref = (marks == 1) ? spPeak[i] : (marks == 2 ? spPrev[i] : SP_NONE);   // level to compare with
+  bool cur = (lev != SP_NONE);
+  int y = cur ? spLevY(lev) : spYB;
+  int8_t tr = (marks == 2) ? spTrend(lev, ref) : 0;
+  int base = (marks == 2) ? spBaseColor() : spLevelColor(lev);
+
+  if (spViewNow == 1) {
+    if (ref != SP_NONE) {                    // reference trace first, dim
+      int16_t rp = (i == 0) ? SP_NONE : (marks == 1 ? spPeak[i - 1] : spPrev[i - 1]);
+      int yr = spLevY(ref), yp = (rp != SP_NONE) ? spLevY(rp) : yr;
+      tft.fillRect(x, min(yr, yp), wd, abs(yr - yp) + 1, mix565(BackgroundColor, SecondaryColor, 120));
+    }
+    if (cur && lev > 0) {
+      int yp = y;
+      if (i > 0 && spLevel[i - 1] != SP_NONE) yp = spLevY(spLevel[i - 1]);
+      int col = spTrendColor(tr, base);
+      tft.fillRect(x, min(y, yp), wd, abs(y - yp) + 1, col);
+    }
+  } else {
+    int yr = (ref != SP_NONE) ? spLevY(ref) : spYB;
+    if (cur && lev > 0) {                    // changes: the whole bar green (up) / red (down)
+      tft.fillRect(x, y, wd, spYB - y, spTrendColor(tr, base));
+    }
+    if (marks == 1 && ref != SP_NONE && ref > 0) {           // line through the maxima
+      tft.drawFastHLine(x, yr, wd, SecondaryColor);
+      if (i > 0 && spPeak[i - 1] != SP_NONE && spPeak[i - 1] > 0) {
+        int yp = spLevY(spPeak[i - 1]);
+        if (yp != yr) tft.drawFastVLine(x, min(yp, yr), abs(yp - yr) + 1, SecondaryColor);
+      }
+    }
+  }
+
+  int xc = x + wd / 2;
+  if (i == spCursor) {
+    spCursorTri(xc);
+    for (int y = SP_YT + 6; y < spYB; y += 3) tft.drawPixel(xc, y, ActiveColor);
+  } else if (spCursor < spN) {
+    int xcc = spColX(spCursor) + wd / 2;     // a neighbour must not cut into the cursor mark
+    if (abs(xc - xcc) <= 4) spCursorTri(xcc);
+  }
+}
+
+// remove the triangle of a former cursor position (it is wider than a column)
+static void spEraseCursorMark(uint16_t i) {
+  if (spGradView()) {
+    for (int j = (int)i - 4; j <= (int)i + 4; j++) if (j >= 0 && j < (int)spN && j != (int)i) spDrawGradRange(j);
+    return;
+  }
+  int w = spColW();
+  int wd = (w >= 3) ? w - 1 : w;
+  int xc = spColX(i) + wd / 2;
+  int x0 = max(xc - 3, SP_X0);
+  tft.fillRect(x0, SP_YT, xc + 4 - x0, 6, BackgroundColor);
+  for (int j = (int)i - 8; j <= (int)i + 8; j++) {
+    if (j < 0 || j >= (int)spN || j == (int)i) continue;
+    int xj = spColX(j);
+    if (xj + wd >= xc - 3 && xj <= xc + 3) spDrawColumn(j);
+  }
+}
+
+// manual refresh: a button in the status corner (touch), or a hint for the knob
+#define SP_BTN_X 222
+#define SP_BTN_W 94
+static void spDrawStatus() {
+  String s;
+  bool hot = spSweeping;
+  bool button = !hot && spAutoIv() == 0;
+  bool notice = spNoticeUntil && (long)(millis() - spNoticeUntil) < 0;
+  if (notice) s = spNotice;
+  else if (hot) s = TR("скан...", "scan...");
+  else if (button) s = (hardwaremodel == PORTABLE_TOUCH_ILI9341) ? "\x02" : TR("энкодер: обновить", "knob: refresh");
+  else if (!spAutoOn) s = TR("авто: пауза", "auto: paused");
+  else if (!spAM && x_spPause == 1) s = TR("авто: всегда", "auto: always");
+  else s = String(TR("авто ", "auto ")) + String(spAutoIv() / 1000) + TR(" с", " s");
+  if (s == spOldStatus) return;
+  spOldStatus = s;
+  tft.fillRect(196, 2, 122, 24, BackgroundColor);
+  if (s == "\x02") {
+    uiButton(tft, SP_BTN_X, 3, SP_BTN_W, 22);
+    tftPrint(ACENTER, TR("ОБНОВИТЬ", "REFRESH"), SP_BTN_X + SP_BTN_W / 2, 6, uiOnFrameColor(), ui_bMid, 16);
+    return;
+  }
+  tftPrint(ARIGHT, s, 316, 6, (hot || notice) ? PrimaryColor : SecondaryColor, (hot || notice) ? PrimaryColorSmooth : SecondaryColorSmooth, 16);
+}
+
+static void spShowNotice(const String &text, unsigned long ms = 2500) {
+  spNotice = text;
+  spNoticeUntil = millis() + ms;
+  if (!spNoticeUntil) spNoticeUntil = 1;
+  spOldStatus = "";
+  spDrawStatus();
+}
+
+// ---- receiver panel (upper half) -------------------------------------------
+// radiotext line. Build 20: a long text scrolls (it ended in "..." before, the
+// rest could not be read); after a full turn it rests 2.5 s at the start.
+#define SP_RT_W   300
+#define SP_RT_GAP 48
+static void spRTDraw() {
+  FullLineSprite.fillSprite(BackgroundColor);
+  FullLineSprite.setTextDatum(TL_DATUM);
+  FullLineSprite.setTextColor(RDSColor, RDSColorSmooth, false);
+  FullLineSprite.drawString(spRT, -spRTX, 1);
+  if (spRTW > SP_RT_W && spRTW - spRTX + SP_RT_GAP < 308) FullLineSprite.drawString(spRT, spRTW - spRTX + SP_RT_GAP, 1);
+  FullLineSprite.pushSprite(6, 117);
+}
+
+static void spRTTick() {
+  if (spRTW <= SP_RT_W) {
+    if (spRTX) { spRTX = 0; spRTDraw(); }
+    return;
+  }
+  unsigned long now = millis();
+  if ((long)(now - spRTHold) < 0 || now - spRTT < 50) return;
+  spRTT = now;
+  spRTX += 2;
+  if (spRTX >= spRTW + SP_RT_GAP) {          // one full turn: rest at the start
+    spRTX = 0;
+    spRTHold = now + 2500;
+  }
+  spRTDraw();
+}
+
+static void spPanelReset() {
+  spRateShown = -1;
+  spRT = "";
+  spRTW = 0;
+  spRTX = 0;
+  spOldPS = "\x01";
+  spOldPI = "\x01";
+  spOldPTY = "\x01";
+  spOldRT = "\x01";
+  spOldLevel = -1000;
+  spOldStereo = -1;
+  spOldFreq = 0;
+}
+
+static void spPanelFreq() {
+  unsigned int f = spListenFreq;
+  if (f == spOldFreq) return;
+  spOldFreq = f;
+  spRateAvg = -1000;                         // another station: the rating starts afresh
+  spRateBase = -1;
+  String txt = spAM ? String(f) : String(f / 100) + "." + two(f % 100);
+  drawBigFrequency(txt, 4, 28, FreqColor, FreqColorSmooth);
+  tft.fillRect(206, 30, 50, 18, BackgroundColor);
+  tftPrint(ALEFT, spAM ? TR("кГц", "kHz") : TR("МГц", "MHz"), 208, 32, ActiveColor, ActiveColorSmooth, 16);
+}
+
+// level of the listened frequency. FM: read here and only taken when the
+// tuner reports the tuned channel (not an AF sample) with settled data
+static int spLevelNow() {
+  if (spAM) {
+    int16_t lev = 0, off = 0;
+    uint16_t noise = 0, cc = 0, bw = 0, mod = 0;
+    int8_t snr = 0;
+    radio.getStatusAM(lev, noise, cc, off, bw, mod, snr);
+    return lev;
+  }
+  uint16_t status = 0, usn = 0, wam = 0, bw = 0, mod = 0;
+  int16_t lev = 0, off = 0;
+  int8_t snr = 0;
+  devTEF_Radio_Get_Quality_Status(&status, &lev, &usn, &wam, &off, &bw, &mod, &snr);
+  if ((status & 0x8000) || (status & 0x3FF) < 20) return SP_NONE;
+  spUSN = usn;
+  spWAM = wam;
+  return lev;
+}
+
+// ---- reception rating (build 20): poor / fair / good / excellent from the
+// level of the listened station, averaged over about a second; on FM strong
+// noise or multipath (USN / WAM above 25 %, 40 %) takes one or two steps off.
+static int8_t spRateOf(int l10) {
+  static const int16_t fm[] = {150, 300, 450}, am[] = {200, 350, 500};   // 0.1 dBuV
+  const int16_t *t = spAM ? am : fm;
+  int8_t r = 0;
+  for (int k = 0; k < 3; k++) if (l10 >= t[k]) r = k + 1;
+  return r;
+}
+
+static void spPanelRating(int raw) {
+  spRateAvg = (spRateAvg < -500) ? raw : (spRateAvg * 3 + raw) / 4;
+  int8_t r = spRateOf(spRateAvg);
+  if (spRateBase >= 0 && r != spRateBase) {  // 1.5 dB to spare before the class changes
+    if (r > spRateBase && spRateOf(spRateAvg - 15) < r) r = spRateBase;
+    if (r < spRateBase && spRateOf(spRateAvg + 15) > r) r = spRateBase;
+  }
+  spRateBase = r;
+  if (!spAM) {
+    spQAvg = (spQAvg * 3 + max(spUSN, spWAM)) / 4;
+    if (spQAvg > 400) r -= 2; else if (spQAvg > 250) r -= 1;
+    if (r < 0) r = 0;
+  }
+  if (r == spRateShown) return;
+  spRateShown = r;
+  static const char* const ru[] = {"плохой", "средний", "хороший", "отличный"};
+  static const char* const en[] = {"poor", "fair", "good", "excellent"};
+  static const uint16_t col[] = {0xE8A4, 0xFD20, 0x8EA9, 0x2F2B};   // red, orange, light green, green
+  tft.fillRect(180, 86, 94, 28, BackgroundColor);
+  tftPrint(ARIGHT, TR("сигнал", "signal"), 272, 86, GreyoutColor, BackgroundColor, 16);
+  tftPrint(ARIGHT, RU() ? ru[r] : en[r], 272, 100, col[r], BackgroundColor, 16);
+}
+
+static uint16_t spSignalColor(int raw) {
+  if (raw >= 600) return 0xF800;            // 60.0 dBuV and above: red
+  if (raw >= 400) return 0x07E0;            // 40.0 ... 59.9: green
+  return 0xFFE0;                            // up to 39.9: yellow
+}
+
+static void spPanelLevel() {
+  int raw = spLevelNow();
+  if (raw == SP_NONE) return;
+  spPanelRating(raw);
+  if (raw == spOldLevel) return;
+  spOldLevel = raw;
+  uint16_t col = spSignalColor(raw);
+  tft.fillRect(206, 50, 112, 28, BackgroundColor);
+  tftPrint(ARIGHT, String(raw / 10) + "." + String(abs(raw % 10)), 262, 50, col, col, 28);
+  tftPrint(ALEFT, "dBμV", 266, 58, ActiveColor, ActiveColorSmooth, 16);
+  int w = constrain(raw / 10, 0, 80) * 312 / 80;
+  tft.fillRect(4, 80, w, 5, col);
+  tft.fillRect(4 + w, 80, 312 - w, 5, GreyoutColor);
+}
+
+static void spPanelStereo() {
+  int8_t st = 0;
+  if (!spAM && StereoToggle) st = radio.getStereoStatus() ? 1 : 0;
+  if (st == spOldStereo) return;
+  spOldStereo = st;
+  tft.fillRect(284, 30, 32, 22, BackgroundColor);
+  tft.drawBitmap(284, 30, stereoIcon(), 32, 22, st ? StereoColor : GreyoutColor);
+}
+
+static void spPanelRDS() {
+  bool fm = !spAM;
+  bool ok = fm && radio.rds.hasRDS;
+  String ps = fm ? radio.rds.stationName : String("");
+  String pi = (fm && radio.rds.correctPI != 0) ? String(radio.rds.picode) : String("");
+  pi.trim();
+  String pty = "";
+  if (fm && radio.rds.stationTypeCode < 32) pty = String(radio.rds.stationType);   // PTY in English (v1.3.1)
+  pty.trim();
+  String rt = fm ? radio.rds.stationText : String("");
+
+  if (ps != spOldPS) {
+    spOldPS = ps;
+    OneBigLineSprite.fillSprite(BackgroundColor);
+    OneBigLineSprite.setTextDatum(TL_DATUM);
+    OneBigLineSprite.setTextColor(ok ? RDSColor : RDSDropoutColor, ok ? RDSColorSmooth : RDSDropoutColorSmooth, false);
+    OneBigLineSprite.drawString(ps, 0, 0);
+    OneBigLineSprite.pushSprite(4, 86, 0, 0, 174, 30);   // the right part holds the reception rating
+  }
+  if (pi != spOldPI) {
+    spOldPI = pi;
+    tft.fillRect(276, 86, 42, 28, BackgroundColor);
+    if (pi.length()) {
+      tftPrint(ARIGHT, "PI", 316, 86, GreyoutColor, BackgroundColor, 16);
+      tftPrint(ARIGHT, pi, 316, 100, RDSColor, RDSColorSmooth, 16);
+    }
+  }
+  String caption = pty;
+  if (!caption.length()) {
+    if (x_keys[KEYSLOT_ENTER] != KA_NONE) {
+      caption = String(TR("0-9 · Enter: ", "0-9 · Enter: ")) + keyActionName(x_keys[KEYSLOT_ENTER]);
+    } else if (spAM || band != BAND_FM) {
+      caption = TR("0-9 частота · OK скан", "0-9 freq · OK scan");
+    } else {
+      caption = TR("0-9 частота · DX в журнал", "0-9 freq · DX save");
+    }
+  }
+  if (caption != spOldPTY) {
+    spOldPTY = caption;
+    tft.fillRect(2, 2, 192, 24, BackgroundColor);
+    tftPrint(ALEFT, caption, 6, 6, pty.length() ? RDSColor : PrimaryColor, pty.length() ? RDSColorSmooth : PrimaryColorSmooth, 16);
+  }
+  if (rt != spOldRT) {
+    spOldRT = rt;
+    rt.trim();
+    if (!rt.startsWith(spRT) || spRT.length() == 0) {   // new text (not the same one growing): from the start
+      spRTX = 0;
+      spRTHold = millis() + 2500;
+    }
+    spRT = rt;
+    spRTW = FullLineSprite.textWidth(rt);
+    spRTDraw();
+  }
+}
+
+static void spPanelUpdate(bool force) {
+  if (force) spPanelReset();
+  spPanelFreq();
+  if (spSweeping) return;                   // levels/RDS are meaningless while scanning
+  spRTTick();
+  if (force || millis() - spPanelTimer >= 250) {
+    spPanelTimer = millis();
+    spPanelLevel();
+    spPanelRDS();
+  }
+  if (force || millis() - spStereoTimer >= 500) {
+    spStereoTimer = millis();
+    spPanelStereo();
+  }
+}
+
+static void spDrawFrame() {
+  spOldStatus = "";
+  tft.fillScreen(BackgroundColor);
+  tft.drawRect(0, 0, 320, 240, FrameColor);
+  tft.drawLine(0, 27, 320, 27, FrameColor);
+  tft.drawLine(0, 137, 320, 137, FrameColor);
+
+  if (spH >= 50) {
+    for (int g = 200; g < spLmax; g += 200) {
+      int y = spLevY(g) - 7;
+      if (y > SP_YT - 2) tftPrint(ARIGHT, String(g / 10), SP_X0 - 3, y, SecondaryColor, SecondaryColorSmooth, 16);
+    }
+  }
+  if (spViewNow == 2) {
+    tft.drawFastHLine(SP_X0, WF_TOP - 2, SP_W, FrameColor);
+    if (spWF) spWF->pushSprite(SP_X0, WF_TOP);
+  }
+  tftPrint(ALEFT, freqText(band, spFreq(0), false), SP_X0, SP_LABELY, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ACENTER, freqText(band, spFreq(spN / 2), false), SP_X0 + SP_W / 2, SP_LABELY, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ARIGHT, freqText(band, spFreq(spN - 1), false), SP_X0 + SP_W, SP_LABELY, ActiveColor, ActiveColorSmooth, 16);
+
+  for (uint16_t i = 0; i < spN; i++) spDrawColumn(i);
+  spDrawStatus();
+  spPanelUpdate(true);
+}
+
+// ---- scanning ----------------------------------------------------------------
+static bool spMutedByUs = false;
+
+static void spMuteForScan() {
+  if (spMutedByUs) return;
+  if (!spAM && x_spAudio) return;           // user wants to keep listening
+  spWasMuted = radio.mute;
+  radio.setMute();
+  spMutedByUs = true;
+}
+
+// back to normal reception after a scan. FM: the AF update measurements leave
+// the tuner reporting the quality (level, modulation) of the last measured
+// frequency, so it is tuned to the listened frequency again - the original
+// firmware does the same after its AF checks. Without this the S-meter shows
+// wrong values and the modulation meter stays empty after the spectrum.
+static void spRestoreAudio(bool retune = true) {
+  if (spAM) radio.SetFreqAM(spListenFreq);   // AM samples really retune the receiver
+  else if (retune) radio.SetFreq(spListenFreq);
+  if (!spMutedByUs) return;
+  spMutedByUs = false;
+  if (!spWasMuted) radio.setUnMute();
+}
+
+static void spBeginSweep() {
+  spIdx = 0;
+  spAmPhase = 0;
+  spSweeping = true;
+  spMuteForScan();
+  if (spWF) spWF->scroll(0, 1);
+  spDrawStatus();
+}
+
+static void spStopSweep(bool retune = true) {   // abort (user is tuning)
+  if (!spSweeping) return;
+  spSweeping = false;
+  spTimer = millis();
+  if (spWF) spWF->pushSprite(SP_X0, WF_TOP);
+  spRestoreAudio(retune);
+  spDrawStatus();
+}
+
+static void spEndSweep() {
+  spSweeping = false;
+  spTimer = millis();
+  spSweepCount++;
+  if (spWF) spWF->pushSprite(SP_X0, WF_TOP);
+  spRestoreAudio();
+  spDrawStatus();
+  spPanelUpdate(false);
+}
+
+static void spStore(uint16_t i, int16_t lev) {
+  spPrev[i] = spLevel[i];
+  spLevel[i] = lev;
+  if (spPeak[i] == SP_NONE || lev > spPeak[i]) spPeak[i] = lev;
+  else if (spAutoIv() != 0 && spSweepCount % 8 == 7) spPeak[i] = lev;   // auto refresh: maxima fade
+  if (spWF) spWF->fillRect(spColX(i) - SP_X0, 0, spColW(), 1, spHeat(lev));
+  if (spGradView() && i > 0) spDrawColumn(i - 1);   // its right half leads to i
+  spDrawColumn(i);
+  if (i + 1 < spN && (spGradView() || spViewNow == 1 || spMarks() == 1)) spDrawColumn(i + 1);   // its connector starts at i
+}
+
+static int16_t spMeasureFM(unsigned int f) {
+  devTEF_Set_Cmd(TEF_FM, Cmd_Tune_To, 7, 3, f);   // AF update: measure f, come back
+  uint16_t status = 0, usn = 0, wam = 0, bw = 0, mod = 0;
+  int16_t lev = 0, off = 0;
+  int8_t snr = 0;
+  unsigned long t0 = micros();
+  do {
+    devTEF_Radio_Get_Quality_Status(&status, &lev, &usn, &wam, &off, &bw, &mod, &snr);
+  } while ((status & 0xFF) == 0 && micros() - t0 < 15000);
+  return lev;
+}
+
+// ---------------------------------------------------------------------------
+//  1.5.5: service screens. Nothing here changes the EEPROM settings layout.
+//  SV_FREE finds the quietest FM channel, SV_TEST checks the panel and touch,
+//  SV_INFO shows live ESP32 / firmware diagnostics. SV_ABOUT keeps the original
+//  base-firmware credits accessible after the hub entry became "Service".
+// ---------------------------------------------------------------------------
+static String serviceFreqText(unsigned int f) {
+  return String(f / 100) + "." + two(f % 100);
+}
+
+static void serviceAudioRestore() {
+  if (!svAudioMuted) return;
+  radio.SetFreq(frequency);                    // quality data must refer to the listened station again
+  svAudioMuted = false;
+  if (!svWasMuted && !x_userMute) radio.setUnMute();
+}
+
+static void serviceFreeDraw(bool full) {
+  if (full) {
+    tft.fillScreen(BackgroundColor);
+    tft.drawRect(0, 0, 320, 240, FrameColor);
+    tft.drawLine(0, 30, 320, 30, FrameColor);
+    tftPrint(ACENTER, TR("СВОБОДНАЯ ЧАСТОТА FM", "FREE FM FREQUENCY"), 160, 7, ActiveColor, ActiveColorSmooth, 16);
+    tftPrint(ACENTER, TR("Ориентир для FM-передатчика", "A guide for an FM transmitter"), 160, 36, SecondaryColor, SecondaryColorSmooth, 16);
+  }
+  if (band != BAND_FM) {
+    tftPrint(ACENTER, TR("Сначала переключитесь на FM", "Switch to the FM band first"), 160, 92, SignificantColor, SignificantColorSmooth, 16);
+    tftPrint(ACENTER, TR("Сканирование не запущено", "The scan was not started"), 160, 116, SecondaryColor, SecondaryColorSmooth, 16);
+    tftPrint(ACENTER, TR("MODE / OK - назад", "MODE / OK - back"), 160, 218, GreyoutColor, BackgroundColor, 16);
+    return;
+  }
+
+  unsigned int lo = LowEdgeSet * 10, hi = HighEdgeSet * 10;
+  unsigned int pos = svScanFreq > lo ? svScanFreq - lo : 0;
+  unsigned int span = hi > lo ? hi - lo : 1;
+  if (pos > span) pos = span;
+  tft.fillRect(8, 58, 304, 151, BackgroundColor);
+  tftPrint(ACENTER, TR("Проверяется", "Checking"), 160, 58, GreyoutColor, BackgroundColor, 16);
+  tftPrint(ACENTER, serviceFreqText(svScanning ? svScanFreq : (svBestFreq ? svBestFreq : svScanFreq)) + TR(" МГц", " MHz"), 160, 78, PrimaryColor, PrimaryColorSmooth, 28);
+  tftPrint(ACENTER, TR("Тише всего: ", "Quietest: ") + (svBestFreq ? serviceFreqText(svBestFreq) + TR(" МГц", " MHz") : String("-")), 160, 112, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ACENTER, TR("Уровень: ", "Level: ") + (svBestFreq ? String(svBestLevel / 10) : String("-")) + " dBμV", 160, 134, SecondaryColor, SecondaryColorSmooth, 16);
+  tft.drawRoundRect(20, 160, 280, 12, 3, FrameColor);
+  tft.fillRoundRect(22, 162, (int)(276UL * pos / span), 8, 2, svScanning ? PrimaryColor : ActiveColor);
+  if (svScanning) {
+    tftPrint(ACENTER, TR("OK - остановить", "OK - stop"), 160, 184, SecondaryColor, SecondaryColorSmooth, 16);
+  } else if (svBestFreq) {
+    tftPrint(ACENTER, TR("OK - настроиться на частоту", "OK - tune to this frequency"), 160, 184, ActiveColor, ActiveColorSmooth, 16);
+  }
+  tftPrint(ACENTER, TR("MODE - назад  ·  касание = OK", "MODE - back  ·  tap = OK"), 160, 218, GreyoutColor, BackgroundColor, 16);
+}
+
+static const uint16_t svTestColours[] = {0x0000, 0xFFFF, 0xF800, 0x07E0, 0x001F, 0xFFE0, 0x07FF, 0xF81F};
+
+static void serviceTestDraw() {
+  if (svTestPage >= 1 && svTestPage <= 8) {
+    tft.fillScreen(svTestColours[svTestPage - 1]);
+    return;
+  }
+  if (svTestPage == 9) {
+    tft.fillScreen(0xFFFF);
+    for (int x = 0; x < 320; x += 20) tft.drawFastVLine(x, 0, 240, 0x0000);
+    for (int y = 0; y < 240; y += 20) tft.drawFastHLine(0, y, 320, 0x0000);
+    tft.drawRect(0, 0, 320, 240, 0xF800);
+    return;
+  }
+
+  tft.fillScreen(BackgroundColor);
+  tft.drawRect(0, 0, 320, 240, FrameColor);
+  if (svTestPage == 0) {
+    tftPrint(ACENTER, TR("ТЕСТ ЭКРАНА И СЕНСОРА", "DISPLAY & TOUCH TEST"), 160, 10, ActiveColor, ActiveColorSmooth, 16);
+    tftPrint(ACENTER, TR("OK / касание - следующий экран", "OK / tap - next screen"), 160, 58, PrimaryColor, PrimaryColorSmooth, 16);
+    tftPrint(ACENTER, TR("8 цветов, затем сетка", "8 colours, then a grid"), 160, 90, SecondaryColor, SecondaryColorSmooth, 16);
+    tftPrint(ACENTER, TR("Последний экран - рисование", "The last screen tests drawing"), 160, 114, SecondaryColor, SecondaryColorSmooth, 16);
+    tftPrint(ACENTER, TR("касанием; OK очищает его", "by touch; OK clears it"), 160, 138, SecondaryColor, SecondaryColorSmooth, 16);
+    tftPrint(ACENTER, TR("MODE - выход", "MODE - exit"), 160, 218, GreyoutColor, BackgroundColor, 16);
+    return;
+  }
+
+  // Page 10: a drawing canvas with explicit touch buttons.
+  tft.fillRoundRect(6, 5, 82, 27, 5, FrameColor);
+  tft.fillRoundRect(232, 5, 82, 27, 5, FrameColor);
+  tftPrint(ACENTER, TR("Выход", "Exit"), 47, 11, uiOnFrameColor(), FrameColor, 16);
+  tftPrint(ACENTER, TR("ТЕСТ ТАЧА", "TOUCH TEST"), 160, 10, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ACENTER, TR("Очистить", "Clear"), 273, 11, uiOnFrameColor(), FrameColor, 16);
+  tft.drawRect(4, 40, 312, 168, FrameColor);
+  if (hardwaremodel == PORTABLE_TOUCH_ILI9341) {
+    tftPrint(ACENTER, TR("Рисуйте в рамке", "Draw inside the frame"), 160, 214, SecondaryColor, SecondaryColorSmooth, 16);
+  } else {
+    tftPrint(ACENTER, TR("Сенсор не выбран в модели", "Touch is not enabled in this model"), 160, 104, SignificantColor, SignificantColorSmooth, 16);
+    tftPrint(ACENTER, TR("Экранные тесты уже доступны", "The display tests are still available"), 160, 128, SecondaryColor, SecondaryColorSmooth, 16);
+  }
+}
+
+static void serviceUptimeText(char *out, size_t n) {
+  uint32_t sec = millis() / 1000UL;
+  uint32_t days = sec / 86400UL;
+  uint32_t hours = (sec / 3600UL) % 24UL;
+  uint32_t mins = (sec / 60UL) % 60UL;
+  uint32_t secs = sec % 60UL;
+  if (days) snprintf(out, n, "%lud %02lu:%02lu", (unsigned long)days, (unsigned long)hours, (unsigned long)mins);
+  else snprintf(out, n, "%02lu:%02lu:%02lu", (unsigned long)hours, (unsigned long)mins, (unsigned long)secs);
+}
+
+static void serviceInfoDraw(bool full) {
+  if (full) {
+    tft.fillScreen(BackgroundColor);
+    tft.drawRect(0, 0, 320, 240, FrameColor);
+    tftPrint(ACENTER, TR("СИСТЕМНАЯ ИНФОРМАЦИЯ", "SYSTEM INFORMATION"), 160, 8, ActiveColor, ActiveColorSmooth, 16);
+    tftPrint(ALEFT, String(MOD_RX) + " · " MOD_VERSION, 12, 40, PrimaryColor, PrimaryColorSmooth, 16);
+    tftPrint(ALEFT, "PE5PVB " BASE_VERSION " · build " + String(MOD_BUILD), 12, 59, SecondaryColor, SecondaryColorSmooth, 16);
+    tftPrint(ALEFT, "CPU: " + String(ESP.getChipModel()) + " · " + String(ESP.getCpuFreqMHz()) + " MHz", 12, 78, SecondaryColor, SecondaryColorSmooth, 16);
+    tftPrint(ALEFT, "Flash: " + String(ESP.getFlashChipSize() / 1048576UL) + " MB · app: " + String(ESP.getSketchSize() / 1024UL) + " KB", 12, 116, SecondaryColor, SecondaryColorSmooth, 16);
+    tftPrint(ALEFT, "TEF patch: v" + String(TEF) + " · " + String(ESP.getSdkVersion()), 12, 135, SecondaryColor, SecondaryColorSmooth, 16);
+    tftPrint(ACENTER, MOD_TELEGRAM, 160, 192, ActiveColor, ActiveColorSmooth, 16);
+    tftPrint(ACENTER, TR("MODE / OK / касание - назад", "MODE / OK / tap - back"), 160, 218, GreyoutColor, BackgroundColor, 16);
+  }
+  char up[24];
+  serviceUptimeText(up, sizeof(up));
+  tft.fillRect(10, 94, 300, 20, BackgroundColor);
+  tftPrint(ALEFT, "RAM: " + String(ESP.getFreeHeap() / 1024UL) + " / " + String(ESP.getHeapSize() / 1024UL) + " KB", 12, 97, PrimaryColor, PrimaryColorSmooth, 16);
+  tft.fillRect(10, 151, 300, 39, BackgroundColor);
+  tftPrint(ALEFT, "Wi-Fi: " + String(WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString() : TR("выключен", "off")), 12, 154, SecondaryColor, SecondaryColorSmooth, 16);
+  tftPrint(ALEFT, String(TR("Работает: ", "Uptime: ")) + up, 12, 173, SecondaryColor, SecondaryColorSmooth, 16);
+}
+
+static void serviceOpen(byte kind) {
+  serviceKind = kind;
+  serviceActive = true;
+  menuopen = false;
+  tottimer = millis();
+  if (kind == SV_FREE) {
+    svBestFreq = 0;
+    svBestLevel = 32767;
+    svCurrentLevel = 0;
+    svScanFreq = LowEdgeSet * 10;
+    svScanning = (band == BAND_FM);
+    svWasMuted = radio.mute;
+    if (svScanning) {
+      radio.setMute();
+      svAudioMuted = true;
+    }
+    serviceFreeDraw(true);
+  } else if (kind == SV_TEST) {
+    svTestPage = 0;
+    serviceTestDraw();
+  } else {
+    svInfoTick = 0;
+    serviceInfoDraw(true);
+  }
+}
+
+static void serviceClose(bool redraw, bool tune) {
+  if (serviceKind == SV_FREE) serviceAudioRestore();
+  if (tune && serviceKind == SV_FREE && svBestFreq && band == BAND_FM) {
+    frequency = svBestFreq;
+    radio.SetFreq(frequency);
+    tuningtimer = millis();
+  }
+  svScanning = false;
+  serviceActive = false;
+  tottimer = millis();
+  if (redraw) BuildMenu();
+}
+
+static void serviceAction() {
+  if (!serviceActive) return;
+  if (serviceKind == SV_FREE) {
+    if (band != BAND_FM) {
+      serviceClose(true);
+    } else if (svScanning) {
+      svScanning = false;
+      serviceAudioRestore();
+      serviceFreeDraw(false);
+    } else if (svBestFreq) {
+      serviceClose(true, true);
+    } else {
+      serviceClose(true);
+    }
+  } else if (serviceKind == SV_TEST) {
+    if (svTestPage < 10) svTestPage++;
+    serviceTestDraw();                         // on the touch page OK clears the canvas
+  } else {
+    serviceClose(true);
+  }
+}
+
+static void serviceStep() {
+  if (!serviceActive) return;
+  if (serviceKind == SV_FREE && svScanning) {
+    unsigned int hi = HighEdgeSet * 10;
+    svCurrentLevel = spMeasureFM(svScanFreq);
+    if (svCurrentLevel < svBestLevel) {
+      svBestLevel = svCurrentLevel;
+      svBestFreq = svScanFreq;
+    }
+    if (svScanFreq >= hi) {
+      svScanning = false;
+      serviceAudioRestore();
+    } else {
+      svScanFreq += 10;                        // 100 kHz steps
+    }
+    serviceFreeDraw(false);
+  } else if (serviceKind == SV_INFO && millis() - svInfoTick >= 1000) {
+    svInfoTick = millis();
+    serviceInfoDraw(false);
+  }
+}
+
+static void serviceTouch(uint16_t x, uint16_t y) {
+  if (!serviceActive) return;
+  if (serviceKind == SV_TEST) {
+    if (svTestPage != 10) {
+      serviceAction();
+      return;
+    }
+    bool down = tft.getTouchRawZ() > 100;
+    if (y < 38) {
+      if (!down && x < 100) serviceClose(true);
+      else if (!down && x > 220) serviceTestDraw();
+      return;
+    }
+    if (down && hardwaremodel == PORTABLE_TOUCH_ILI9341 && x > 5 && x < 315 && y > 41 && y < 207) {
+      tft.fillCircle(x, y, 2, PrimaryColor);
+      tft.fillRect(90, 210, 140, 22, BackgroundColor);
+      tftPrint(ACENTER, "X=" + String(x) + "  Y=" + String(y), 160, 214, SecondaryColor, BackgroundColor, 16);
+    }
+    return;
+  }
+  if (y < 33) serviceClose(true);
+  else serviceAction();
+}
+
+// "every second" on

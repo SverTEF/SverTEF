@@ -1,0 +1,882 @@
+cycle) or more than 1 (half)
+static void encApply() {
+  static const byte trans[] = {3, 1, 0};
+  encStepTrans = trans[x_encSens % 3];
+  rotaryaccelerate = x_encAcc;
+}
+
+// settings added with update 3 (v1.2): written once, older settings are kept
+static void blockDefaults() {
+  EEPROM.writeByte(EE_BYTE_X_SOUND, 0);
+  EEPROM.writeByte(EE_BYTE_X_KEYBWLONG, KA_DEFAULT);
+  EEPROM.writeByte(EE_BYTE_X_KEYBANDLONG, KA_DEFAULT);
+#ifdef MOD_GENERIC
+  EEPROM.writeByte(EE_BYTE_X_KEYROTLONG, KA_QUICK);    // no keypad / touch on many boards: knob long = quick menu
+#else
+  EEPROM.writeByte(EE_BYTE_X_KEYROTLONG, KA_DEFAULT);
+#endif
+  EEPROM.writeByte(EE_BYTE_X_KEYZEROLONG, KA_QUICK);
+  EEPROM.writeByte(EE_BYTE_X_CLOCKIDLE, 5);
+  EEPROM.writeByte(EE_BYTE_X_CLOCKSEC, 1);
+  for (byte k = 0; k < CR_COUNT; k++) EEPROM.writeByte(EE_BYTE_X_CUSTOM0 + k, xCustomDefaults[k]);
+  EEPROM.writeByte(EE_BYTE_X_SPPAUSE, 0);           // manual refresh: no audio gaps
+  EEPROM.writeByte(EE_BYTE_X_BLOCKVER, X_BLOCKVER);
+}
+
+// SverTEF MOD 1.5.1: v2.20.12 took the bytes 2300..2435 for its own settings, the
+// SverTEF block moved 130 bytes up. First start after the update from 1.5: the
+// block is copied to its new place and the new v2.20.12 bytes get their defaults,
+// so settings and stations stay. A fresh install or another firmware: only the
+// marker is set, DefaultSettings() writes everything right after.
+#define X_LAYOUT_MAGIC 0xA5
+void extrasMigrateEeprom() {
+  if (EEPROM.readByte(EE_BYTE_X_LAYOUT) == X_LAYOUT_MAGIC) return;
+  uint16_t ob = EEPROM.readUShort(X_EE_OLD_BUILD);
+  if (EEPROM.readByte(EE_BYTE_CHECKBYTE) == EE_CHECKBYTE_VALUE && ob >= 20 && ob <= MOD_BUILD) {   // a SverTEF block of 1.3 .. 1.5
+    for (int a = X_EE_OLD_FIRST; a <= X_EE_OLD_LAST; a++) EEPROM.writeByte(a + X_EE_SHIFT, EEPROM.readByte(a));
+    EEPROM.writeByte(EE_BYTE_FREQ_KEYPAD, 1);
+    EEPROM.writeByte(EE_BYTE_ARS_DISPLAY, 0);
+    EEPROM.writeByte(EE_BYTE_NTPOFFSET_MIN, 0);
+    for (byte i = 0; i < 30; i++) {          // empty halls of fame of the games
+      EEPROM.writeByte(EE_SNAKE_SCORES + i, 0xFF);
+      EEPROM.writeByte(EE_TETRIS_SCORES + i, 0xFF);
+      EEPROM.writeByte(EE_TEFMAN_SCORES + i, 0xFF);
+      EEPROM.writeByte(EE_INVADERS_SCORES + i, 0xFF);
+    }
+  }
+  EEPROM.writeByte(EE_BYTE_X_LAYOUT, X_LAYOUT_MAGIC);
+  EEPROM.commit();
+}
+
+void extrasDefaults() {
+  EEPROM.writeByte(EE_BYTE_X_CLOCKSYNC, 0);       // 1.5.1: RDS and Wi-Fi set the clock
+  EEPROM.writeByte(EE_BYTE_X_ALARMON, 0);
+  EEPROM.writeByte(EE_BYTE_X_ALARMHOUR, 7);
+  EEPROM.writeByte(EE_BYTE_X_ALARMMIN, 0);
+  EEPROM.writeByte(EE_BYTE_X_ALARMDAYS, 0);
+  EEPROM.writeByte(EE_BYTE_X_ALARMBAND, 0xFF);     // 0xFF = current station
+  EEPROM.writeUInt(EE_UINT16_X_ALARMFREQ, 0);
+  EEPROM.writeByte(EE_BYTE_X_NIGHTMODE, 0);
+  EEPROM.writeByte(EE_BYTE_X_RUCLOCK, 1);
+  EEPROM.writeByte(EE_BYTE_X_NIGHTLEVEL, 15);
+  EEPROM.writeByte(EE_BYTE_X_ALARMAUTOOFF, 60);
+  EEPROM.writeByte(EE_BYTE_X_SPVIEW, 3);           // gradient, like FM-DX Webserver
+  EEPROM.writeByte(EE_BYTE_X_SPSTEP, 1);
+  EEPROM.writeByte(EE_BYTE_X_SPZOOM, 0);
+  EEPROM.writeByte(EE_BYTE_X_SPSCALE, 1);
+  EEPROM.writeByte(EE_BYTE_X_SPPEAKS, 2);           // compare with the previous scan
+  EEPROM.writeByte(EE_BYTE_X_SPGRID, 1);
+  EEPROM.writeByte(EE_BYTE_X_SPPAUSE, 0);           // manual: refresh by button, no audio gaps
+  EEPROM.writeByte(EE_BYTE_X_SPAUDIO, 0);
+  EEPROM.writeByte(EE_BYTE_X_AMBAND, 0);
+  EEPROM.writeByte(EE_BYTE_X_SWSPAN, 0);
+  EEPROM.writeByte(EE_BYTE_X_SWSTEP, 0);
+  EEPROM.writeByte(EE_BYTE_X_AMSPEED, 1);
+  EEPROM.writeByte(EE_BYTE_X_AMVIEW, 3);
+  EEPROM.writeByte(EE_BYTE_X_AMSCALE, 1);
+  EEPROM.writeByte(EE_BYTE_X_AMAUTO, 0);
+  EEPROM.writeByte(EE_BYTE_X_AMMARKS, 2);
+  EEPROM.writeByte(EE_BYTE_X_KEYMODESHORT, KA_TUNEMODE);
+  EEPROM.writeByte(EE_BYTE_X_KEYMODELONG, KA_MENU);
+  blockDefaults();
+  EEPROM.writeByte(EE_BYTE_X_UIFONT, 0);
+  EEPROM.writeByte(EE_BYTE_X_STEREOICON, 1);
+  EEPROM.writeByte(EE_BYTE_X_ENCSENS, 0);
+  EEPROM.writeByte(EE_BYTE_X_ENCACC, 1);
+  EEPROM.writeByte(EE_BYTE_X_KEYBEEP, 0);
+  EEPROM.writeByte(EE_BYTE_X_RECENTN, 0);
+  EEPROM.writeByte(EE_BYTE_X_RDSICON, 0);
+  EEPROM.writeByte(EE_BYTE_X_EQBASS, 0);
+  EEPROM.writeByte(EE_BYTE_X_EQTREBLE, 4);
+  EEPROM.writeByte(EE_BYTE_X_MEMFROM, 0);
+  EEPROM.writeByte(EE_BYTE_X_MEMTO, EE_PRESETS_CNT - 1);
+  EEPROM.writeByte(EE_BYTE_X_ASKNAME, 1);
+  EEPROM.writeByte(EE_BYTE_X_KEYDX, KA_DEFAULT);
+  EEPROM.writeByte(EE_BYTE_X_KEYENTER, KA_NONE);
+  EEPROM.writeByte(EE_BYTE_X_SHOWNAME, 1);
+  EEPROM.writeByte(EE_BYTE_X_SQLEVEL, 20);
+  EEPROM.writeByte(EE_BYTE_X_MAINSPEC, 0);
+  msDefaultsWrite();
+  dxhDefaultsWrite();
+#ifdef DEEPELEC_DP_66X
+  EEPROM.writeByte(EE_BYTE_USESQUELCH, 0);         // v1.4: squelch off (no potentiometer on the DP-666)
+  EEPROM.writeByte(EE_BYTE_AUTOSQUELCH, 0);
+#endif
+  EEPROM.writeByte(EE_BYTE_X_WIZARD, 0);           // after a reset the first setup runs again
+  EEPROM.writeUShort(EE_UINT16_X_BUILD, MOD_BUILD);
+}
+
+static void saveAlarm() {
+  EEPROM.writeByte(EE_BYTE_X_ALARMON, x_alarmOn);
+  EEPROM.writeByte(EE_BYTE_X_ALARMHOUR, x_alarmHour);
+  EEPROM.writeByte(EE_BYTE_X_ALARMMIN, x_alarmMin);
+  EEPROM.writeByte(EE_BYTE_X_ALARMDAYS, x_alarmDays);
+  EEPROM.writeByte(EE_BYTE_X_ALARMBAND, x_alarmBand);
+  EEPROM.writeUInt(EE_UINT16_X_ALARMFREQ, x_alarmFreq);
+  EEPROM.commit();
+}
+
+void extrasInit() {
+  x_alarmOn = 0;                              // alarm removed: never fire or wake the receiver
+  x_alarmHour = EEPROM.readByte(EE_BYTE_X_ALARMHOUR) % 24;
+  x_alarmMin = EEPROM.readByte(EE_BYTE_X_ALARMMIN) % 60;
+  x_alarmDays = EEPROM.readByte(EE_BYTE_X_ALARMDAYS) % 3;
+  x_alarmBand = EEPROM.readByte(EE_BYTE_X_ALARMBAND);
+  x_alarmFreq = EEPROM.readUInt(EE_UINT16_X_ALARMFREQ);
+  x_nightMode = EEPROM.readByte(EE_BYTE_X_NIGHTMODE) % 3;
+  x_ruClock = EEPROM.readByte(EE_BYTE_X_RUCLOCK) ? 1 : 0;
+  x_clockSync = EEPROM.readByte(EE_BYTE_X_CLOCKSYNC);
+  if (x_clockSync > 2) x_clockSync = 0;       // 1.5.1: a new byte reads 0xFF
+  x_nightLevel = EEPROM.readByte(EE_BYTE_X_NIGHTLEVEL);
+  if (x_nightLevel < 5 || x_nightLevel > 50 || x_nightLevel % 5) x_nightLevel = 15;
+  x_alarmAutoOff = EEPROM.readByte(EE_BYTE_X_ALARMAUTOOFF);
+  if (x_alarmAutoOff > 120 || x_alarmAutoOff % 30) x_alarmAutoOff = 60;
+  byte savedSpView = EEPROM.readByte(EE_BYTE_X_SPVIEW);
+  if (savedSpView == 2) {                       // removed waterfall -> filled view, not bars
+    savedSpView = 3;
+    EEPROM.writeByte(EE_BYTE_X_SPVIEW, savedSpView);
+  }
+  x_spView = (savedSpView == 1 || savedSpView == 3) ? savedSpView : 0;
+  x_spStep = EEPROM.readByte(EE_BYTE_X_SPSTEP) % 3;
+  x_spZoom = EEPROM.readByte(EE_BYTE_X_SPZOOM) % 4;
+  x_spScale = EEPROM.readByte(EE_BYTE_X_SPSCALE) % 3;
+  x_spPeaks = EEPROM.readByte(EE_BYTE_X_SPPEAKS) % 3;
+  x_spGrid = EEPROM.readByte(EE_BYTE_X_SPGRID) ? 1 : 0;
+  if (EEPROM.readByte(EE_BYTE_X_BLOCKVER) != X_BLOCKVER) {   // first start after the update
+    blockDefaults();
+    EEPROM.commit();
+  }
+  x_spPause = EEPROM.readByte(EE_BYTE_X_SPPAUSE) % 6;
+  x_spAudio = EEPROM.readByte(EE_BYTE_X_SPAUDIO) ? 1 : 0;
+  x_amBand = EEPROM.readByte(EE_BYTE_X_AMBAND) % 4;
+  x_swSpan = EEPROM.readByte(EE_BYTE_X_SWSPAN) % 4;
+  x_swStep = EEPROM.readByte(EE_BYTE_X_SWSTEP) % 2;
+  x_amSpeed = EEPROM.readByte(EE_BYTE_X_AMSPEED) % 3;
+  byte savedAmView = EEPROM.readByte(EE_BYTE_X_AMVIEW);
+  if (savedAmView == 2) {
+    savedAmView = 3;
+    EEPROM.writeByte(EE_BYTE_X_AMVIEW, savedAmView);
+  }
+  x_amView = (savedAmView == 1 || savedAmView == 3) ? savedAmView : 0;
+  x_amScale = EEPROM.readByte(EE_BYTE_X_AMSCALE) % 3;
+  x_amAuto = EEPROM.readByte(EE_BYTE_X_AMAUTO) % 4;
+  x_amMarks = EEPROM.readByte(EE_BYTE_X_AMMARKS) % 3;
+  x_keys[KEYSLOT_MODE_SHORT] = EEPROM.readByte(EE_BYTE_X_KEYMODESHORT);
+  x_keys[KEYSLOT_MODE_LONG] = EEPROM.readByte(EE_BYTE_X_KEYMODELONG);
+  x_keys[KEYSLOT_BW_LONG] = EEPROM.readByte(EE_BYTE_X_KEYBWLONG);
+  x_keys[KEYSLOT_BAND_LONG] = EEPROM.readByte(EE_BYTE_X_KEYBANDLONG);
+  x_keys[KEYSLOT_ROT_LONG] = EEPROM.readByte(EE_BYTE_X_KEYROTLONG);
+  x_keys[KEYSLOT_ZERO_LONG] = EEPROM.readByte(EE_BYTE_X_KEYZEROLONG);
+  if (x_keys[KEYSLOT_MODE_SHORT] >= KA_COUNT) x_keys[KEYSLOT_MODE_SHORT] = KA_TUNEMODE;
+  if (x_keys[KEYSLOT_MODE_LONG] >= KA_COUNT) x_keys[KEYSLOT_MODE_LONG] = KA_MENU;
+  for (byte s = KEYSLOT_BW_LONG; s <= KEYSLOT_ROT_LONG; s++) if (x_keys[s] >= KA_COUNT) x_keys[s] = KA_DEFAULT;
+  if (x_keys[KEYSLOT_ZERO_LONG] >= KA_COUNT) x_keys[KEYSLOT_ZERO_LONG] = KA_QUICK;
+  x_keys[KEYSLOT_DX] = EEPROM.readByte(EE_BYTE_X_KEYDX);
+  if (x_keys[KEYSLOT_DX] >= KA_COUNT && x_keys[KEYSLOT_DX] != KA_DEFAULT) x_keys[KEYSLOT_DX] = KA_DEFAULT;
+  x_keys[KEYSLOT_ENTER] = EEPROM.readByte(EE_BYTE_X_KEYENTER);
+  if (x_keys[KEYSLOT_ENTER] >= KA_COUNT) x_keys[KEYSLOT_ENTER] = KA_NONE;
+  // KA_MONITOR keeps its old numeric value for EEPROM compatibility, but the
+  // removed screen must not remain on a previously assigned key.
+  for (byte s = 0; s < KEYSLOT_COUNT; s++) if (x_keys[s] == KA_MONITOR) x_keys[s] = KA_NONE;
+  if (x_keys[KEYSLOT_MODE_SHORT] != KA_MENU && x_keys[KEYSLOT_MODE_LONG] != KA_MENU) x_keys[KEYSLOT_MODE_LONG] = KA_MENU;
+  x_sound = EEPROM.readByte(EE_BYTE_X_SOUND) % SOUND_COUNT;
+  if (CurrentTheme >= THEME_COUNT) CurrentTheme = 0;
+  x_clockIdle = EEPROM.readByte(EE_BYTE_X_CLOCKIDLE);
+  if (x_clockIdle != 0 && x_clockIdle != 1 && x_clockIdle != 3 && x_clockIdle != 5 && x_clockIdle != 10 && x_clockIdle != 30) x_clockIdle = 5;
+  x_clockSec = EEPROM.readByte(EE_BYTE_X_CLOCKSEC) ? 1 : 0;
+  customLoad();
+  x_uiFont = EEPROM.readByte(EE_BYTE_X_UIFONT) % UIFONT_COUNT;
+  uiSelectFont(x_uiFont);
+  x_stereoIcon = EEPROM.readByte(EE_BYTE_X_STEREOICON) % 3;
+  x_rdsIcon = EEPROM.readByte(EE_BYTE_X_RDSICON) % 2;
+  x_eqBass = EEPROM.readByte(EE_BYTE_X_EQBASS) % 5;
+  x_eqTreble = EEPROM.readByte(EE_BYTE_X_EQTREBLE);
+  if (x_eqTreble > 5) x_eqTreble = 4;
+  x_memFrom = EEPROM.readByte(EE_BYTE_X_MEMFROM);
+  x_memTo = EEPROM.readByte(EE_BYTE_X_MEMTO);
+  if (x_memTo >= EE_PRESETS_CNT) x_memTo = EE_PRESETS_CNT - 1;
+  if (x_memFrom > x_memTo) x_memFrom = 0;
+  x_askName = EEPROM.readByte(EE_BYTE_X_ASKNAME) == 1 ? 1 : 0;
+  { byte v = EEPROM.readByte(EE_BYTE_X_SHOWNAME); x_showName = (v <= 2) ? v : 1; }   // 1.5: "1" (was: always) = without RDS
+  x_mainSpec = EEPROM.readByte(EE_BYTE_X_MAINSPEC);
+  dxhLoadSettings();                         // 1.5: DX hunter
+  if (x_mainSpec > 4) x_mainSpec = 0;
+  msLoadSettings();
+  x_sqLevel = EEPROM.readByte(EE_BYTE_X_SQLEVEL);
+  if (x_sqLevel > 60) x_sqLevel = 20;
+  x_encSens = EEPROM.readByte(EE_BYTE_X_ENCSENS) % 3;
+  x_keyBeep = EEPROM.readByte(EE_BYTE_X_KEYBEEP) % 3;
+  x_encAcc = EEPROM.readByte(EE_BYTE_X_ENCACC) ? 1 : 0;
+  encApply();
+  nightActive = (x_nightMode == 1);       // auto mode is evaluated once the clock is known
+}
+
+// ---------------------------------------------------------------------------
+//  Deep sleep / wake-up for the alarm
+// ---------------------------------------------------------------------------
+// v1.4: standby woke up again at once on some radios. The base firmware wakes
+// when line A of the encoder (GPIO34) is LOW - but many encoders rest with A
+// low on every other detent, and then the level is already there when the
+// ESP32 goes to sleep. Now the keys are let go first, and the radio wakes when
+// A changes from the level it has now: on a turn of the knob, as intended.
+static void standbyWakeOnKnob() {
+  pinMode(34, INPUT);
+  int lvl = digitalRead(34);
+  esp_sleep_enable_ext0_wakeup(GPIO_NUM_34, lvl == LOW ? 1 : 0);
+}
+
+void extrasStandbyWake() {
+  unsigned long t0 = millis();
+  while (x_pinBand >= 0 && (digitalRead(x_pinBand) == LOW || digitalRead(x_pinMode) == LOW || digitalRead(x_pinBW) == LOW || digitalRead(x_pinRot) == LOW) && millis() - t0 < 3000) delay(10);
+  delay(80);                                 // the knob settles after a last click
+  standbyWakeOnKnob();
+}
+
+static void armTimer(long seconds) {
+  if (seconds < 1) seconds = 1;
+  if (seconds > 1800) seconds = 1800;     // wake every 30 min to re-sync with the RTC chip
+  esp_sleep_enable_timer_wakeup((uint64_t)seconds * 1000000ULL);
+}
+
+void extrasPrepareDeepSleep() {
+  x_magic = 0;
+  sleepEnd = 0;
+  x_timeKnown = false;
+  x_alarmOn = 0;
+  // No periodic RTC re-sync and no alarm timer: the receiver stays asleep
+  // until the knob wake configured by extrasStandbyWake().
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+}
+
+void extrasEarlyBoot() {
+  // Alarm wake was removed in 1.6.0; normal setup always runs.
+}
+
+// ---------------------------------------------------------------------------
+//  Alarm
+// ---------------------------------------------------------------------------
+// short message drawn over the frequency area of the radio screen
+static void showNotice(const String &title, const String &sub, unsigned long ms) {
+  if (screenmute || menu || advancedRDS || afscreen || rdsstatscreen) return;
+  tft.fillRoundRect(42, 42, 236, 54, 6, BackgroundColor);
+  tft.drawRoundRect(42, 42, 236, 54, 6, PrimaryColor);
+  tftPrint(ACENTER, title, 160, 46, PrimaryColor, PrimaryColorSmooth, 28);
+  tftPrint(ACENTER, sub, 160, 76, ActiveColor, ActiveColorSmooth, 16);
+  noticeUntil = millis() + ms;
+  if (noticeUntil == 0) noticeUntil = 1;
+}
+
+static void showAlarmNotice() {
+  showNotice(TR("БУДИЛЬНИК", "ALARM"), two(x_alarmHour) + ":" + two(x_alarmMin) + "  " + stationText(band, bandFrequency(band)), 8000);
+}
+
+static void alarmFire() {
+  sleepEnd = 0;
+  x_keyLocked = false;
+  x_userMute = false;
+  if (qmActive) qmClose(false);
+  if (spectrumActive) spectrumExit();
+  if (bigClockActive) bigClockClose(false);
+  if (monActive) monClose(false);
+  if (menu) endMenu();
+  if (screensavertriggered || screenmute) WakeToSleep(false);
+
+  if (x_alarmBand != 0xFF && alarmStationValid()) {
+    switch (x_alarmBand) {
+      case BAND_FM: frequency = x_alarmFreq; break;
+      case BAND_OIRT: frequency_OIRT = x_alarmFreq; break;
+      case BAND_LW: frequency_LW = x_alarmFreq; break;
+      case BAND_MW: frequency_MW = x_alarmFreq; break;
+      case BAND_SW: frequency_SW = x_alarmFreq; break;
+    }
+    band = x_alarmBand;
+  }
+
+  radio.setVolume(VolSet - 30);
+  alarmLastVol = VolSet - 30;
+  leave = false;
+  BuildDisplay();
+  SelectBand();
+  radio.setUnMute();
+  radio.tone(120, -5, 1500);
+  delay(120);
+  radio.tone(120, -5, 1500);
+
+  store = true;
+  tuningtimer = millis();
+  screensavertimer = millis();
+  alarmRamp = true;
+  alarmRampStart = millis();
+  alarmSession = true;
+  alarmSessionStart = millis();
+  alarmTotSnap = tottimer;
+  bellDirty = true;
+  showAlarmNotice();
+}
+
+static void alarmCheck() {
+  if (!x_alarmOn || !clockValid()) return;
+  time_t utc = rtc.getEpoch();
+  long long lt = (long long)utc + localOffset(utc);
+  long minuteKey = (long)(lt / 60);
+  if (minuteKey == lastAlarmMinute) return;
+  int h = (int)((lt / 3600) % 24);
+  int m = (int)((lt / 60) % 60);
+  int wday = (int)(((lt / 86400) + 4) % 7);
+  if (h == x_alarmHour && m == x_alarmMin && dayMatches(wday)) {
+    lastAlarmMinute = minuteKey;
+    alarmFire();
+  }
+}
+
+void extrasUserActivity() {
+  tottimer = millis();
+  extrasClick(false);                        // keypad and touch
+}
+
+// v1.3.1: optional click on every action (Mod > Sound & screen > Key click).
+// The tuner's tone generator; radio.tone() is not used as it unmutes the audio.
+void extrasClick(bool knob) {
+  if (x_keyBeep == 0 || (knob && x_keyBeep < 2)) return;
+  devTEF_Radio_Set_Wavegen(1, -12, knob ? 3000 : 2200);
+  delay(knob ? 6 : 14);
+  devTEF_Radio_Set_Wavegen(0, 0, 0);
+}
+
+void extrasAfterSetup(int pinMode, int pinBand, int pinBW, int pinRot) {
+  x_pinMode = pinMode;
+  x_pinBand = pinBand;
+  x_pinBW = pinBW;
+  x_pinRot = pinRot;
+  // Radios without the RX8010 chip: the ESP32 keeps counting time in deep sleep
+  if (!rtcset && x_timeKnown && rtc.getYear() >= 2024) rtcset = true;
+  x_timeKnown = false;
+
+  // first start after flashing / after a reset: guided first setup
+  if (!x_alarmBoot && EEPROM.readByte(EE_BYTE_X_WIZARD) != X_WIZARD_DONE) {
+    byte lang = language;
+    firstSetup(true);
+    if (language != lang) UpdateFonts(0);
+    leave = true;
+    BuildDisplay();
+    SelectBand();
+  }
+
+  if (x_sound) soundApply(); else eqApply();   // sound profile / equalizer on top of the settings applied in setup()
+  nightEvaluate(false, true);
+  if (x_alarmBoot) {
+    x_alarmBoot = false;
+    // the alarm minute is consumed here, so it does not fire a second time
+    lastAlarmMinute = (long)(((long long)x_bootTarget + localOffset(x_bootTarget)) / 60);
+    alarmFire();
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  Clock strings (called from showCT)
+// ---------------------------------------------------------------------------
+static int sleepMinutesLeft() {
+  if (!sleepEnd) return 0;
+  long rem = (long)(sleepEnd - millis());
+  if (rem < 0) rem = 0;
+  return (int)((rem + 59999) / 60000);
+}
+
+void extrasClockStrings(time_t t, bool timeValid, String &clockStr, String &dateStr) {
+  if (x_ruClock && timeValid) {
+    struct tm tmv;
+    localtime_r(&t, &tmv);
+    static const char* const wdRU[7] = {"Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"};
+    static const char* const wdEN[7] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
+    clockStr = two(tmv.tm_hour) + ":" + two(tmv.tm_min);
+    dateStr = String(RU() ? wdRU[tmv.tm_wday % 7] : wdEN[tmv.tm_wday % 7]) + " " + two(tmv.tm_mday) + "." + two(tmv.tm_mon + 1);
+  }
+  if (sleepEnd) {
+    int left = sleepMinutesLeft();
+    if (!timeValid) clockStr = "--:--";
+    dateStr = String(TR("Сон ", "Off ")) + String(left) + (left < 100 ? TR("м", "m") : "");
+  }
+}
+
+bool extrasForceClockArea() {
+  return sleepEnd != 0;
+}
+
+// ---------------------------------------------------------------------------
+//  Bell icon next to the clock when the alarm is armed
+// ---------------------------------------------------------------------------
+static const uint8_t bellIcon[] PROGMEM = {0x18, 0x3C, 0x7E, 0x7E, 0x7E, 0xFF, 0x00, 0x18};
+static const uint8_t lockIcon[] PROGMEM = {0x3C, 0x42, 0x42, 0xFF, 0xE7, 0xE7, 0xFF, 0xFF};
+static const uint8_t muteIcon[] PROGMEM = {0x10, 0x30, 0xF5, 0xF2, 0xF2, 0xF5, 0x30, 0x10};
+
+void extrasOnBuildScreen() {
+  bellDirty = true;
+  bellShown = false;
+  OStatusold = 1000;                         // build 22: the offset indicator is drawn again on a new screen
+}
+
+static void drawBell() {
+  if (menu || screenmute || spectrumActive || afscreen || rdsstatscreen || BWtune || freqkeypadtune || freqBandPicker) return;
+  if (!bellDirty) return;
+  bellDirty = false;
+  // one small status icon next to the clock: lock > mute > alarm bell
+  const uint8_t *icon = x_keyLocked ? lockIcon : (x_userMute ? muteIcon : nullptr);
+  if (icon) {
+    tft.fillRect(107, 4, 8, 8, BackgroundColor);
+    tft.drawBitmap(107, 4, icon, 8, 8, (icon == bellIcon) ? PrimaryColor : SignificantColor);
+    bellShown = true;
+  } else if (bellShown) {
+    tft.fillRect(107, 4, 8, 8, BackgroundColor);
+    bellShown = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  Main periodic work
+// ---------------------------------------------------------------------------
+static void spectrumStep();
+static bool spSweepingNow();
+static void bigClockStep();
+static void prevTrack();
+static bool onRadioScreen();
+static bool idleClockAllowed();
+
+void extrasLoop() {
+  unsigned long now = millis();
+
+  if (spectrumActive && !qmActive && !freqkeypadtune && !freqBandPicker) spectrumStep();
+  if (bigClockActive && !qmActive) bigClockStep();
+  if (monActive && !qmActive) monStep();
+  msStep();                                  // v1.4: spectrum on the main screen
+  dxhStep(now);                              // v1.4.1: DX hunter journal
+  keyTestStep(now);                          // 1.5.1: keypad test in Keys -> DX key
+  serviceStep();                             // 1.5.5: live diagnostics and touch test
+  if (!freqkeypadtune) memKP = false;        // build 22: the cell keypad was left some other way
+
+  // alarm volume ramp: VolSet-30 dB -> VolSet in 60 s
+  if (alarmRamp) {
+    unsigned long el = now - alarmRampStart;
+    int8_t v;
+    if (el >= 60000) {
+      v = VolSet;
+      alarmRamp = false;
+    } else {
+      v = VolSet - 30 + (int)(30L * (long)el / 60000L);
+    }
+    if (v != alarmLastVol && !x_userMute) {
+      radio.setVolume(v);
+      alarmLastVol = v;
+    }
+  }
+
+  // remove the notice from the frequency area
+  if (noticeUntil && (long)(now - noticeUntil) >= 0) {
+    noticeUntil = 0;
+    if (!menu && !screenmute && !advancedRDS && !afscreen && !rdsstatscreen && !BWtune && !freqkeypadtune && !freqBandPicker) {
+      leave = true;
+      BuildDisplay();
+      SelectBand();
+    }
+  }
+
+  // sleep timer with fade-out during the last minute
+  if (sleepEnd) {
+    long rem = (long)(sleepEnd - now);
+    if (rem <= 0) {
+      sleepEnd = 0;
+      sleepLastVol = 127;
+      deepSleep();                           // does not return
+    } else if (rem < 60000) {
+      int8_t v = VolSet - (int)(40L * (60000L - rem) / 60000L);
+      if (v != sleepLastVol && !x_userMute) {
+        radio.setVolume(v);
+        sleepLastVol = v;
+      }
+    }
+  }
+
+  // after an alarm: back to standby when nobody touched the radio (auto-off time)
+  if (alarmSession) {
+    if (tottimer != alarmTotSnap || x_alarmAutoOff == 0) {
+      alarmSession = false;
+    } else if (now - alarmSessionStart > (unsigned long)x_alarmAutoOff * 60000UL) {
+      alarmSession = false;
+      deepSleep();
+    }
+  }
+
+  if (now - x_tick500 >= 500) {
+    x_tick500 = now;
+    drawBell();
+    prevTrack();
+    if (!screensavertriggered) x_screenOffByHand = false;
+    // big clock after N minutes without any input
+    if (x_clockIdle && !bigClockActive && idleClockAllowed() && !alarmSession &&
+        now - tottimer >= (unsigned long)x_clockIdle * 60000UL) bigClockOpen();
+  }
+
+  if (x_nightMode == 2 && now - x_tickNight >= 30000) {
+    x_tickNight = now;
+    nightEvaluate(false, true);
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  Mod menu
+//  Main menu -> "Мод v1.3" (MODHUB) -> "Фишки" (EXTRAS), "Звук и экран"
+//  (SOUNDVIEW), "Своя тема" (THEMEEDIT), "Клавиши" (KEYS), "Информация о
+//  моде", "Авторы основы", "Открыть спектр". MODE in a sub page returns to
+//  the hub. Since v1.3 "Спектр FM" (SPECTRUMSET) is item 9 of the main menu
+//  and item 8 is "Сканер и автопамять" (SCANHUB -> DXMODE / AUTOMEM).
+// ---------------------------------------------------------------------------
+enum { HUB_EXTRAS = 0, HUB_SOUND, HUB_EQ, HUB_THEME, HUB_KEYS, HUB_WIZARD, HUB_INFO, HUB_SERVICE, HUB_RESET, HUB_MONITOR = 99 };
+enum { EQ_BASS = 0, EQ_TREBLE, EQ_RESET };
+enum { XI_SLEEP = 0, XI_NIGHT, XI_NIGHTLEVEL, XI_RUCLOCK, XI_SETCLOCK };
+enum { CK_SET = 0, CK_SYNC, CK_NOW, CK_CLOCKIDLE, CK_CLOCKSEC, CK_CLOCK };
+enum { SI_OPEN = 0, SI_VIEW, SI_STEP, SI_ZOOM, SI_SCALE, SI_PEAKS, SI_GRID, SI_PAUSE, SI_AUDIO, SI_RESET };
+enum { VI_SOUND = 0, VI_THEME, VI_FONT, VI_STEREO, VI_RDSICON, VI_BEEP, VI_ENCSENS, VI_ENCACC, VI_LOCK };
+enum { TI_USE = 0, TI_FIRSTCOLOR, TI_LASTCOLOR = TI_FIRSTCOLOR + CR_COUNT - 1, TI_RESET };
+enum { SH_DX = 0, SH_AUTOMEM, SH_MEM, SH_DXH };
+// 1.5: DX hunter page. 1.5.1: "Станции без RDS" took the place of the sorting (it is
+// in the journal itself, second row from the bottom)
+enum { DH_ON = 0, DH_NOTIFY, DH_BEEP, DH_HOLD, DH_MIN, DH_SCAN, DH_SHOW, DH_NORDS, DH_OPEN, DH_CLEAR };
+enum { MI_RENAME = 0, MI_ASKNAME, MI_SHOWNAME, MI_SORT, MI_PACK, MI_FROM, MI_TO };
+enum { SPH_FM = 0, SPH_AM, SPH_MAIN };
+enum { MS_MODE = 0, MS_STEP, MS_SCALE, MS_AUDIO, MS_COLOR, MS_GRID, MS_FREQT, MS_LABEL, MS_KNOB, MS_RESET };
+enum { AI_OPEN = 0, AI_BAND, AI_SWSPAN, AI_SWSTEP, AI_SPEED, AI_VIEW, AI_SCALE, AI_MARKS, AI_AUTO, AI_RESET };
+enum { KI_MODESHORT = 0, KI_MODELONG, KI_BWLONG, KI_BANDLONG, KI_ROTLONG, KI_ZEROLONG, KI_DX, KI_ENTER, KI_RESET };   // KI_x == KEYSLOT_x up to KI_ENTER
+enum { SV_INFO = 0, SV_ABOUT, SV_FREE = 98, SV_TEST = 99 };
+
+static const byte autoOffOptions[] = {0, 30, 60, 90, 120};
+static const byte clockIdleOptions[] = {0, 1, 3, 5, 10, 30};
+static const byte spPauseOrder[] = {0, 1, 5, 2, 3, 4};       // off, always, 1 s, 10 s, 30 s, 60 s
+static byte themeBeforeCustom = 0;
+
+static byte curItem() {
+  int i = (menuoption - ITEM1) / ITEM_GAP;
+  if (i < 0) i = 0;
+  if (i > 9) i = 9;
+  return (byte)i;
+}
+
+bool extrasIsModPage(byte p) {
+  return p == EXTRAS || p == MODHUB || p == SPECTRUMSET || p == KEYS || p == SOUNDVIEW || p == THEMEEDIT || p == SCANHUB || p == SPECHUB || p == SPECTRUMAM || p == EQPAGE || p == MEMPAGE || p == MAINSPEC || p == DXHPAGE || p == CLOCKPAGE || p == SERVICE;
+}
+
+static bool backTo(byte page, byte idx) {
+  menupage = page;
+  menuitem = idx;
+  menuoption = ITEM1 + idx * ITEM_GAP;
+  submenu = (page != INDEX);
+  return true;
+}
+
+bool extrasMenuBack() {
+  byte idx;
+  switch (menupage) {
+    case SPECHUB: return backTo(INDEX, 8);           // main menu item 9
+    case SPECTRUMSET: return backTo(SPECHUB, SPH_FM);
+    case SPECTRUMAM: return backTo(SPECHUB, SPH_AM);
+    case MAINSPEC: return backTo(SPECHUB, SPH_MAIN);
+    case SCANHUB: return backTo(INDEX, 7);           // main menu item 8
+    case DXMODE: return backTo(SCANHUB, SH_DX);
+    case AUTOMEM: return backTo(SCANHUB, SH_AUTOMEM);
+    case MEMPAGE: return backTo(SCANHUB, SH_MEM);
+    case DXHPAGE: return backTo(SCANHUB, SH_DXH);
+    case EXTRAS: idx = HUB_EXTRAS; break;
+    case SOUNDVIEW: idx = HUB_SOUND; break;
+    case THEMEEDIT: idx = HUB_THEME; break;
+    case KEYS: idx = HUB_KEYS; break;
+    case EQPAGE: idx = HUB_EQ; break;
+    case CLOCKPAGE: return backTo(EXTRAS, XI_SETCLOCK);
+    case SERVICE: return backTo(MODHUB, HUB_SERVICE);
+    default: return false;
+  }
+  menupage = MODHUB;
+  menuitem = idx;
+  menuoption = ITEM1 + idx * ITEM_GAP;
+  submenu = 1;
+  return true;
+}
+
+static void goPage(byte page) {
+  menuopen = false;
+  menupage = page;
+  menuoption = ITEM1;
+  menuitem = 0;
+  submenu = 1;
+  BuildMenu();
+}
+
+const char* extrasIndexLabel() {
+  return MOD_NAME " " MOD_VERSION;
+}
+
+const char* extrasIndexScanLabel() {
+  return TR("Сканер и автопамять", "Scanner & auto memory");
+}
+
+const char* extrasIndexSpectrumLabel() {
+  return TR("Спектр FM и AM", "FM & AM spectrum");
+}
+
+static const char* fontName(byte f) {
+  switch (f) {
+    case 1: return "PT Sans";
+    case 2: return "Roboto";
+    case 3: return "Oswald";                 // build 21
+    case 4: return "Sofia Sans";
+    case 5: return "Fira Sans";
+    case 6: return "Tektur";
+    case 7: return "Alumni Sans";
+    default: return TR("Стандартный", "Standard");
+  }
+}
+
+const char* extrasPageHeader() {
+  switch (menupage) {
+    case SCANHUB: return TR("СКАНЕР И ПАМЯТЬ", "SCANNER & MEMORY");
+    case SPECHUB: return TR("СПЕКТР", "SPECTRUM");
+    case SPECTRUMAM: return TR("СПЕКТР AM", "AM SPECTRUM");
+    case EXTRAS: return TR("ДОПОЛНИТЕЛЬНЫЕ ОПЦИИ", "MORE OPTIONS");
+    case EQPAGE: return TR("ЭКВАЛАЙЗЕР", "EQUALIZER");
+    case MEMPAGE: return TR("ПАМЯТЬ СТАНЦИЙ", "STATION MEMORY");
+    case MAINSPEC: return TR("СПЕКТР НА ГЛАВНОМ", "MAIN-SCREEN SPECTRUM");
+    case DXHPAGE: return TR("DX-ОХОТНИК", "DX HUNTER");
+    case CLOCKPAGE: return TR("НАСТРОЙКИ ЧАСОВ", "CLOCK SETTINGS");
+    case SERVICE: return TR("СИСТЕМА И АВТОРЫ", "SYSTEM & CREDITS");
+    case SPECTRUMSET: return TR("СПЕКТР FM", "SPECTRUM");
+    case SOUNDVIEW: return TR("ЗВУК И ЭКРАН", "SOUND & SCREEN");
+    case THEMEEDIT: return TR("СВОЯ ТЕМА", "OWN THEME");
+    case KEYS: return TR("КЛАВИШИ", "KEYS");
+    default: return MOD_NAME " " MOD_VERSION;
+  }
+}
+
+static const char* bandName(byte b) {
+  switch (b) {
+    case BAND_OIRT: return TR("УКВ", "OIRT");
+    case BAND_LW: return TR("ДВ", "LW");
+    case BAND_MW: return TR("СВ", "MW");
+    case BAND_SW: return TR("КВ", "SW");
+    default: return "FM";
+  }
+}
+
+static const char* keyActionName(byte a) {
+  switch (a) {
+    case KA_TUNEMODE: return TR("Режим настройки", "Tune mode");
+    case KA_MENU: return TR("Меню", "Menu");
+    case KA_SPECTRUM: return TR("Спектр", "Spectrum");
+    case KA_SLEEP30: return TR("Таймер сна 30 мин", "Sleep timer 30 min");
+    case KA_NIGHT: return TR("Ночной режим", "Night mode");
+    case KA_STEREO: return TR("Стерео / моно", "Stereo / mono");
+    case KA_SCREENOFF: return TR("Погасить экран", "Screen off");
+    case KA_STANDBY: return TR("Режим ожидания", "Standby");
+    case KA_RDS: return TR("Расширенный RDS", "Advanced RDS");
+    case KA_QUICK: return TR("Быстрое меню", "Quick menu");
+    case KA_MUTE: return TR("Без звука", "Mute");
+    case KA_PREV: return TR("Предыдущая станция", "Previous station");
+    case KA_LOCK: return TR("Блокировка кнопок", "Key lock");
+    case KA_SOUND: return TR("Звуковой режим", "Sound profile");
+    case KA_THEME: return TR("Следующая тема", "Next theme");
+    case KA_CLOCK: return TR("Большие часы", "Big clock");
+    case KA_BW: return TR("Выбор полосы", "Bandwidth");
+    case KA_BAND: return TR("Смена диапазона", "Next band");
+    case KA_BRIGHT: return TR("Яркость", "Brightness");
+    case KA_RECENT: return TR("Недавние станции", "Recent stations");
+    case KA_MONITOR: return TR("Ничего", "Nothing"); // old EEPROM value, migrated to KA_NONE
+    case KA_DXHUNT: return TR("DX-охотник", "DX hunter");
+    case KA_STORE: return TR("Быстро в память", "Quick memory store");
+    case KA_DEFAULT: return TR("Стандартно", "Default");
+    default: return TR("Ничего", "Nothing");
+  }
+}
+
+static const char* colorRoleName(byte r) {
+  switch (r) {
+    case CR_BG: return TR("Фон", "Background");
+    case CR_FREQ: return TR("Частота", "Frequency");
+    case CR_PRI: return TR("Основной цвет", "Main colour");
+    case CR_SEC: return TR("Второй цвет", "Second colour");
+    case CR_TEXT: return TR("Текст", "Text");
+    case CR_FRAME: return TR("Рамки и кнопки", "Frames, buttons");
+    case CR_RDS: return TR("RDS", "RDS");
+    default: return TR("Шкала сигнала", "Signal scale");
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  1.5.1: page "Установка часов" (CLOCKPAGE)
+// ---------------------------------------------------------------------------
+static const char* clockSyncName(byte m) {
+  switch (m) {
+    case 1: return TR("только по Wi-Fi", "Wi-Fi only");
+    case 2: return TR("не подводить", "never");
+    default: return TR("по RDS и Wi-Fi", "by RDS and Wi-Fi");
+  }
+}
+
+static void clockSyncNote() {
+  uiPanelRows(tft, 13, 30, 292, 170, ui_qTop, ui_qMid, ui_qBot, 36, 74);
+  tft.fillRect(13, 36, 2, 38, ui_qBorder);
+  tft.fillRect(303, 36, 2, 38, ui_qBorder);
+  switch (x_clockSync) {
+    case 1: popupNote(TR("RDS часы не трогает, NTP -", "RDS leaves the clock alone,"), TR("только при включённом Wi-Fi", "NTP only while Wi-Fi is on"), SecondaryColor, SecondaryColorSmooth); break;
+    case 2: popupNote(TR("Только ручное время: ни RDS,", "Only the time set by hand:"), TR("ни Wi-Fi его не меняют", "neither RDS nor Wi-Fi change it"), SecondaryColor, SecondaryColorSmooth); break;
+    default: popupNote(TR("Время RDS станции и NTP заменяют", "The RDS time and NTP replace"), TR("и время, установленное вручную", "the time set by hand too"), SecondaryColor, SecondaryColorSmooth); break;
+  }
+}
+
+static String clockSourceText() {
+  if (NTPupdated && extrasNtpAllowed()) return TR("Wi-Fi (NTP)", "Wi-Fi (NTP)");
+  if (radio.rds.hasCT && extrasCtAllowed()) return TR("RDS станции", "station RDS");
+  if (rtcset && rtc.getYear() >= 2024) return TR("часам приёмника", "receiver clock");
+  return TR("не установлены", "not set");
+}
+
+static const char* itemLabel(byte i) {
+  switch (menupage) {
+    case CLOCKPAGE:
+      switch (i) {
+        case CK_SET: return TR("Установить вручную", "Set by hand");
+        case CK_SYNC: return TR("Подводить часы", "Set automatically");
+        case CK_NOW: return TR("Сейчас идут по", "Now running on");
+        case CK_CLOCKIDLE: return TR("Часы при простое", "Clock when idle");
+        case CK_CLOCKSEC: return TR("Секунды на часах", "Seconds on the clock");
+        case CK_CLOCK: return TR("Большие часы", "Big clock");
+      }
+      break;
+
+    case MODHUB:
+      switch (i) {
+        case HUB_EXTRAS: return TR("Дополнительные опции", "More options");
+        case HUB_SOUND: return TR("Звук и экран", "Sound & screen");
+        case HUB_EQ: return TR("Эквалайзер", "Equalizer");
+        case HUB_THEME: return TR("Своя тема", "Own theme");
+        case HUB_KEYS: return TR("Клавиши", "Keys");
+        case HUB_WIZARD: return TR("Первая настройка", "First setup");
+        case HUB_INFO: return TR("О " MOD_NAME, "About " MOD_NAME);
+        case HUB_SERVICE: return TR("Система и авторы", "System & credits");
+        case HUB_RESET: return TR("Сбросить всё", "Reset everything");
+      }
+      break;
+
+    case SERVICE:
+      switch (i) {
+        case SV_INFO: return TR("Системная информация", "System information");
+        case SV_ABOUT: return TR("Авторы основы", "Base firmware credits");
+      }
+      break;
+
+    case EXTRAS:
+      switch (i) {
+        case XI_SLEEP: return TR("Таймер сна", "Sleep timer");
+        case XI_NIGHT: return TR("Ночной режим", "Night mode");
+        case XI_NIGHTLEVEL: return TR("Яркость ночью", "Night brightness");
+        case XI_RUCLOCK: return TR("Часы и дата", "Clock & date");
+        case XI_SETCLOCK: return TR("Настройки часов", "Clock settings");
+      }
+      break;
+
+    case SPECTRUMSET:
+      switch (i) {
+        case SI_OPEN: return TR("Открыть спектр", "Open spectrum");
+        case SI_VIEW: return TR("Вид", "View");
+        case SI_STEP: return TR("Шаг FM", "FM step");
+        case SI_ZOOM: return TR("Обзор FM", "FM span");
+        case SI_SCALE: return TR("Шкала уровня", "Level scale");
+        case SI_PEAKS: return TR("Сравнение сканов", "Compare scans");
+        case SI_GRID: return TR("Сетка", "Grid");
+        case SI_PAUSE: return TR("Автообновление", "Auto refresh");
+        case SI_AUDIO: return TR("Звук при скане FM", "Audio while scanning");
+        case SI_RESET: return TR("Сбросить настройки", "Reset settings");
+      }
+      break;
+
+    case SOUNDVIEW:
+      switch (i) {
+        case VI_SOUND: return TR("Звуковой режим", "Sound profile");
+        case VI_THEME: return TR("Тема оформления", "Colour theme");
+        case VI_FONT: return TR("Шрифт интерфейса", "Interface font");
+        case VI_STEREO: return TR("Значок стерео", "Stereo indicator");
+        case VI_RDSICON: return TR("Значок RDS", "RDS indicator");
+        case VI_BEEP: return TR("Звук нажатий", "Key click");
+        case VI_ENCSENS: return TR("Энкодер: чувствительность", "Knob: sensitivity");
+        case VI_ENCACC: return TR("Энкодер: ускорение", "Knob: acceleration");
+        case VI_LOCK: return TR("Заблокировать кнопки", "Lock the keys");
+      }
+      break;
+
+    case SCANHUB:
+      if (i == SH_DX) return textUI(213);
+      if (i == SH_AUTOMEM) return textUI(270);
+      if (i == SH_MEM) return TR("Память станций", "Station memory");
+      if (i == SH_DXH) return TR("DX-охотник", "DX hunter");
+      break;
+
+    case DXHPAGE:
+      switch (i) {
+        case DH_ON: return TR("DX-охотник", "DX hunter");
+        case DH_NOTIFY: return TR("Сообщать о новых", "Notice of new stations");
+        case DH_BEEP: return TR("Сигнал о новой станции", "Tone on a new station");
+        case DH_HOLD: return TR("PI держится не меньше", "PI holds at least");
+        case DH_MIN: return TR("Записывать от уровня", "Log from the level");
+        case DH_SCAN: return TR("На DX-сканере", "On the DX scanner");
+        case DH_SHOW: return TR("Сообщение на экране", "Notice on screen");
+        case DH_NORDS: return TR("Станции без RDS", "Stations without RDS");
+        case DH_OPEN: return TR("Открыть журнал", "Open the journal");
+        case DH_CLEAR: return TR("Очистить журнал", "Clear the journal");
+      }
+      break;
+
+    case MEMPAGE:
+      switch (i) {
+        case MI_RENAME: return TR("Назвать ячейку", "Name a cell");
+        case MI_ASKNAME: return TR("Имя при записи", "Name when storing");
+        case MI_SHOWNAME: return TR("Имя ячейки вместо PS", "Cell name instead of PS");
+        case MI_FROM: return TR("Первая ячейка", "First cell");
+        case MI_TO: return TR("Последняя ячейка", "Last cell");
+        case MI_SORT: return TR("Сортировать по частоте", "Sort by frequency");
+        case MI_PACK: return TR("Убрать пустые ячейки", "Close the gaps");
+      }
+      break;
+
+    case SPECHUB:
+      if (i == SPH_FM) return TR("Спектр FM", "FM spectrum");
+      if (i == SPH_AM) return TR("Спектр AM", "AM spectrum");
+      if (i == SPH_MAIN) return TR("На главном экране (FM)", "On the main screen (FM)");
+      break;
+
+    case MAINSPEC:
+      switch (i) {
+        case MS_MODE: return TR("Спектр на главном экране", "Spectrum on the main screen");
+        case MS_STEP: return TR("Шаг", "Step");
+        case MS_SCALE: return TR("Шкала уровня", "Level scale");
+        case MS_AUDIO: return TR("Звук при обновлении", "Audio while refreshing");
+        case MS_COLOR: return TR("Цвет", "Colours");
+        case MS_GRID: return TR("Сетка", "Grid");
+        case MS_FREQT: return TR("Частота после перестройки", "Frequency after tuning");
+        case MS_LABEL: return TR("Частота и уровень в углу", "Frequency & level label");
+        case MS_KNOB: return TR("Зажать ручку", "Knob held");
+        case MS_RESET: return TR("Сбросить настройки", "Reset settings");
+      }
+      break;
+
+    case SPECTRUMAM:
+      switch (i) {
+        case AI_OPEN: return TR("Открыть спектр AM", "Open AM spectrum");
+        case AI_BAND: return TR("Диапазон", "Band");
+        case AI_SWSPAN: return TR("Обзор КВ", "SW span");
+        case AI_SWSTEP: return TR("Шаг КВ", "SW step");
+        case AI_SPEED: return TR("Скорость скана", "Scan speed");
+        case AI_VIEW: return TR("Вид", "View");
+        case AI_SCALE: return TR("Шкала уровня", "Level scale");
+        case AI_MARKS: return TR("Сравнение сканов", "Compare scans");
+        case AI_AUTO: return TR("Автообновление", "Auto refresh");
+        case AI_RESET: return TR("Сбросить настройки", "Reset settings");
+      }
+      break;
+
+    case THEMEEDIT:
+      if (i == TI_USE) re

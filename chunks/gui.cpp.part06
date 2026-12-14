@@ -1,0 +1,844 @@
+        OneBigLineSprite.setTextDatum(TL_DATUM);
+            OneBigLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+            OneBigLineSprite.drawString("kHz", 155, 0);
+            OneBigLineSprite.setTextDatum(TR_DATUM);
+            OneBigLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+            OneBigLineSprite.drawString((lwmwstepsize ? "10" : "9"), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM9:
+            Infoboxprint(textUI(82));
+
+            OneBigLineSprite.drawString(String(amscansens, DEC), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM10:
+            ClearPromptOpen(352);
+            break;
+        }
+        break;
+
+      case CONNECTIVITY:
+        switch (menuoption) {
+          case ITEM1:
+            Infoboxprint(textUI(5));
+
+            OneBigLineSprite.drawString((USBmode ? "RDS Spy" : "XDRGTK"), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM2:
+            Infoboxprint(textUI(51));
+
+            OneBigLineSprite.drawString((wifi ? textUI(31) : textUI(30)), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM3: {
+              tftPrint(ACENTER, textUI(53), 155, 58, ActiveColor, ActiveColorSmooth, 28);
+              tftPrint(ACENTER, "TEF_" + String(ESP_getChipId()), 155, 98, PrimaryColor, PrimaryColorSmooth, 28);
+              tftPrint(ACENTER, textUI(54), 155, 138, ActiveColor, ActiveColorSmooth, 28);
+              tftPrint(ACENTER, "http://192.168.4.1", 155, 174, PrimaryColor, PrimaryColorSmooth, 16);
+              char key [9];
+              XDRGTK_key.toCharArray(key, 9);
+              char rabbitearsuser [9];
+              RabbitearsUser.toCharArray(rabbitearsuser, 9);
+              char rabbitearspw [9];
+              RabbitearsPassword.toCharArray(rabbitearspw, 9);
+              UpdateFonts(1);
+              if (wifi) {
+                wifi = false;
+                tryWiFi();
+              }
+              WiFiConnectParam XDRGTK_key_text(textUI(319));
+              WiFiConnectParam XDRGTK_key_input("XDRGTK_key", textUI(306), key, 9);
+              WiFiConnectParam RabbitearsUser_text(textUI(320));
+              WiFiConnectParam RabbitearsUser_input("RabbitearsUser", textUI(322), rabbitearsuser, 9);
+              WiFiConnectParam RabbitearsPassword_text(textUI(321));
+              WiFiConnectParam RabbitearsPassword_input("RabbitearsPassword", textUI(306), rabbitearspw, 9);
+              if (!setWiFiConnectParam) {
+                wc.addParameter(&XDRGTK_key_text);
+                wc.addParameter(&XDRGTK_key_input);
+                wc.addParameter(&RabbitearsUser_text);
+                wc.addParameter(&RabbitearsUser_input);
+                wc.addParameter(&RabbitearsPassword_text);
+                wc.addParameter(&RabbitearsPassword_input);
+                setWiFiConnectParam = true;
+              }
+              wc.setStaticIP(wifiStaticIP, wifiIP, wifiGateway, wifiSubnet);
+              tftPrint(ACENTER, textUI(32), 155, 202, ActiveColor, ActiveColorSmooth, 16);
+              wc.startConfigurationPortal(26);
+              XDRGTK_key = XDRGTK_key_input.getValue();
+              RabbitearsUser = RabbitearsUser_input.getValue();
+              RabbitearsPassword = RabbitearsPassword_input.getValue();
+              wifiStaticIP = wc.getStaticIPEnabled();
+              wifiIP = wc.getStaticIP();
+              wifiGateway = wc.getGateway();
+              wifiSubnet = wc.getSubnetMask();
+              EEPROM.writeString(EE_STRING_XDRGTK_KEY, XDRGTK_key);
+              EEPROM.writeString(EE_STRING_RABBITEARSUSER, RabbitearsUser);
+              EEPROM.writeString(EE_STRING_RABBITEARSPASSWORD, RabbitearsPassword);
+              EEPROM.writeByte(EE_BYTE_WIFI_STATICIP, wifiStaticIP);
+              EEPROM.writeUInt(EE_UINT16_WIFI_IP, wifiIP);
+              EEPROM.writeUInt(EE_UINT16_WIFI_GATEWAY, wifiGateway);
+              EEPROM.writeUInt(EE_UINT16_WIFI_SUBNET, wifiSubnet);
+              EEPROM.commit();
+              UpdateFonts(0);
+              wifi = true;
+              tryWiFi();
+              menuopen = false;
+              BuildMenu();
+            } break;
+
+          case ITEM4:
+            if (wifi) {
+              Infoboxprint(textUI(58));
+
+              OneBigLineSprite.drawString(String(WiFi.localIP()[0]) + "." + String(WiFi.localIP()[1]) + "." + String(WiFi.localIP()[2]) + "." + String(subnetclient, DEC), 135, 0);
+              OneBigLineSprite.pushSprite(24, 118);
+            } else {
+              menuopen = false;
+              BuildMenu();
+            }
+            break;
+
+          case ITEM5:
+            Infoboxprint(textUI(271));
+
+            OneBigLineSprite.drawString(String(stationlistid, DEC), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM6:
+            Infoboxprint(textUI(205));
+
+            OneBigLineSprite.drawString((XDRGTKMuteScreen ? textUI(31) : textUI(30)), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM7:
+            Infoboxprint(textUI(298));
+
+            OneBigLineSprite.setTextDatum(TR_DATUM);
+            OneBigLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+            OneBigLineSprite.drawString("GMT", 135, 0);
+            OneBigLineSprite.setTextDatum(TL_DATUM);
+            OneBigLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+            OneBigLineSprite.drawString(UTCoffsetText(NTPoffsetSeconds()), 155, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM8:
+            Infoboxprint(textUI(297));
+
+            OneBigLineSprite.drawString((autoDST ? textUI(31) : textUI(30)), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM9:
+            Infoboxprint(textUI(93));
+
+            OneBigLineSprite.drawString((clockampm ? "12" : "24"), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM10:
+            Infoboxprint(textUI(41));
+
+            char PICT[5];
+            OneBigLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+
+            if (radio.rds.PICTlock == 0) {
+              OneBigLineSprite.setTextDatum(TC_DATUM);
+              OneBigLineSprite.drawString(textUI(30), 135, 0);
+            } else {
+              sprintf(PICT, "%04X", radio.rds.PICTlock);
+              OneBigLineSprite.setTextDatum(TR_DATUM);
+              OneBigLineSprite.drawString(textUI(31), 135, 0);
+              OneBigLineSprite.setTextDatum(TL_DATUM);
+              OneBigLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+              OneBigLineSprite.drawString(String(PICT), 155, 0);
+            }
+            OneBigLineSprite.pushSprite(24, 118);
+        }
+        break;
+
+      case DXMODE:
+        switch (menuoption) {
+          case ITEM1:
+            if (presets[scanstart].band == BAND_FM && presets[scanstart].frequency == EE_PRESETS_FREQUENCY && scanmem) {
+              Infoboxprint(textUI(214));
+              OneBigLineSprite.pushSprite(24, 118);
+            } else {
+              startFMDXScan();
+            }
+            break;
+
+          case ITEM2:
+            Infoboxprint(textUI(209));
+
+            OneBigLineSprite.drawString(String(scanstart + 1), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM3:
+            Infoboxprint(textUI(210));
+
+            OneBigLineSprite.drawString(String(scanstop + 1), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM4:
+            Infoboxprint(textUI(211));
+
+            OneBigLineSprite.setTextDatum(TL_DATUM);
+            OneBigLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+            OneBigLineSprite.drawString(textUI(92), 155, 0);
+            OneBigLineSprite.setTextDatum(TR_DATUM);
+            OneBigLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+            OneBigLineSprite.drawString((scanhold == 0 ? "0.5" : String(scanhold, DEC)), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM5:
+            Infoboxprint(textUI(216));
+
+            OneBigLineSprite.drawString((scanmem ? textUI(218) : textUI(217)), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM6:
+            Infoboxprint(textUI(219));
+
+            switch (scancancel) {
+              case OFF:  OneBigLineSprite.drawString(textUI(30), 135, 0); break;
+              case CORRECTPI: OneBigLineSprite.drawString(textUI(220), 135, 0); break;
+              case SIGNAL: OneBigLineSprite.drawString(textUI(221), 135, 0); break;
+            }
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM7:
+            Infoboxprint(textUI(222));
+
+            OneBigLineSprite.drawString((scanmute ? textUI(31) : textUI(30)), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM8:
+            Infoboxprint(textUI(296));
+
+            OneBigLineSprite.drawString((autolog ? textUI(31) : textUI(30)), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM9:
+            Infoboxprint(textUI(281));
+
+            OneBigLineSprite.drawString((scanholdonsignal ? textUI(31) : textUI(30)), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM10:
+            ClearPromptOpen(292);
+            break;
+        }
+        break;
+
+      case AUTOMEM:
+        switch (menuoption) {
+          case ITEM1:
+            Infoboxprint(textUI(270));
+            switch (doAutoMemory(memstartfreq, memstopfreq, memstartpos, memstoppos, mempionly, memdoublepi)) {
+              case 0:
+                tftPrint(ACENTER, textUI(275), 160, 175, ActiveColor, ActiveColorSmooth, 16);
+                break;
+
+              case 1:
+                tftPrint(ACENTER, textUI(273), 160, 175, ActiveColor, ActiveColorSmooth, 16);
+                break;
+
+              case 2:
+                tftPrint(ACENTER, textUI(274), 160, 175, ActiveColor, ActiveColorSmooth, 16);
+                break;
+            }
+            if (hardwaremodel == PORTABLE_TOUCH_ILI9341) {
+              tft.fillRoundRect(240, 36, 60, 40, 6, FrameColor);
+              tft.drawRoundRect(240, 36, 60, 40, 6, ActiveColor);
+              tftPrint(ACENTER, "OK", 270, 44, uiOnFrameColor(), FrameColor, 28);
+            }
+            break;
+
+          case ITEM2:
+            Infoboxprint(textUI(264));
+
+            OneBigLineSprite.setTextDatum(TL_DATUM);
+            OneBigLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+            OneBigLineSprite.drawString("MHz", 155, 0);
+            OneBigLineSprite.setTextDatum(TR_DATUM);
+            OneBigLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+            OneBigLineSprite.drawString(String(memstartfreq / 10 + ConverterSet, DEC) + "." + String(memstartfreq % 10 + ConverterSet, DEC), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM3:
+            Infoboxprint(textUI(265));
+
+            OneBigLineSprite.setTextDatum(TL_DATUM);
+            OneBigLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+            OneBigLineSprite.drawString("MHz", 155, 0);
+            OneBigLineSprite.setTextDatum(TR_DATUM);
+            OneBigLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+            OneBigLineSprite.drawString(String(memstopfreq / 10 + ConverterSet, DEC) + "." + String(memstopfreq % 10 + ConverterSet, DEC), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM4:
+            Infoboxprint(textUI(266));
+
+            OneBigLineSprite.drawString(String(memstartpos + 1), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM5:
+            Infoboxprint(textUI(267));
+
+            OneBigLineSprite.drawString(String(memstoppos + 1), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM6:
+            Infoboxprint(textUI(268));
+
+            OneBigLineSprite.drawString((mempionly ? textUI(31) : textUI(30)), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM7:
+            Infoboxprint(textUI(278));
+
+            switch (memdoublepi) {
+              case MEMPI_OFF: OneBigLineSprite.drawString(textUI(30), 135, 0); break;
+              case MEMPI_RANGE: OneBigLineSprite.drawString(textUI(279), 135, 0); break;
+              default: OneBigLineSprite.drawString(textUI(280), 135, 0); break;
+            }
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM8:
+            Infoboxprint(textUI(82));
+
+            OneBigLineSprite.drawString(String(fmscansens), 135, 0);
+            OneBigLineSprite.pushSprite(24, 118);
+            break;
+
+          case ITEM9:
+            ClearPromptOpen(276);
+            break;
+        }
+        break;
+    }
+    if (menuopen) CueMenuValue(audiofeedback);
+  } else {
+    if (menupage == DXMODE && menuoption == ITEM10 && clearconfirm && !cleardone) {
+      cleardone = true;
+      cueConfirm();
+      ClearPopupRedraw(292);
+      OneBigLineSprite.drawString(handleCreateNewLogbook() ? textUI(293) : textUI(294), 135, 0);
+      OneBigLineSprite.pushSprite(24, 118);
+      ClearPopupOK(130, 154);
+      return;
+    }
+    if (menupage == AUTOMEM && menuoption == ITEM9 && clearconfirm && !cleardone) {
+      cleardone = true;
+      cueConfirm();
+      ClearPopupRedraw(276);
+      ClearMemoryRange(memstartpos, memstoppos);
+      OneBigLineSprite.drawString(textUI(216), 135, 0);
+      OneBigLineSprite.pushSprite(24, 118);
+      uiPopupBg(OneBigLineSprite, -11, -118);
+      OneBigLineSprite.drawString(String(memstartpos + 1) + " - " + String(memstoppos + 1) + " " + String(textUI(277)), 135, 0);
+      OneBigLineSprite.pushSprite(24, 148);
+      ClearPopupOK(240, 36);
+      return;
+    }
+    if (menupage == AMSETTINGS && menuoption == ITEM10 && clearconfirm && !cleardone) {
+      cleardone = true;
+      cueConfirm();
+      ClearPopupRedraw(352);
+      EibiProgress(0);
+      ReleaseMainSprites();
+      bool ok = EibiDownload(EibiProgress);
+      RestoreMainSprites();
+      ClearPopupRedraw(352);
+      if (ok) {
+        OneBigLineSprite.drawString(EibiSeason(), 135, 0);
+        OneBigLineSprite.pushSprite(24, 118);
+        uiPopupBg(OneBigLineSprite, -11, -118);
+        OneBigLineSprite.drawString(EibiUpdated(), 135, 0);
+        OneBigLineSprite.pushSprite(24, 148);
+        ClearPopupOK(240, 36);
+      } else {
+        OneBigLineSprite.drawString(textUI(354), 135, 0);
+        OneBigLineSprite.pushSprite(24, 118);
+        uiPopupBg(OneBigLineSprite, -11, -118);
+        OneBigLineSprite.drawString("Error " + String(EibiLastError()) + " " + (EibiErrorDetail().length() ? EibiErrorDetail() : String(EibiFreeBytes() / 1024) + " KB free"), 135, 0);
+        OneBigLineSprite.pushSprite(24, 148);
+        ClearPopupOK(240, 36);
+      }
+      return;
+    }
+    if (menupage == CONNECTIVITY && menuoption == ITEM2) {
+      tryWiFi();
+    }
+    if (menupage == DISPLAYSETTINGS && menuoption == ITEM5) {
+      doTheme();
+    }
+    if (extrasIsModPage(menupage)) extrasCloseItem();
+
+    bool prompt = (menupage == DXMODE && menuoption == ITEM10) || (menupage == AUTOMEM && menuoption == ITEM9) || (menupage == AMSETTINGS && menuoption == ITEM10);
+    if (prompt && !clearconfirm) cueBack(); else cueConfirm();                 // Answering No closes without doing anything
+    menuopen = false;
+    if (scanstart >= scanstop) scanstart = scanstop - 1;
+    if (scanstop <= scanstart) scanstop = scanstart + 1;
+
+    BuildMenu();
+  }
+}
+
+// The "Use squelch" item runs Off, On (potmeter), Auto and then Fixed -10..89 dBuV and Fixed ST
+// as one scale (discussion #437), so the fixed level is set in the same item. squelchlevel holds
+// the level plus 10 (0..99), 100 means ST.
+byte SquelchMode() {
+  if (autosquelch) return 2;
+  if (fixedsquelch) return 3 + squelchlevel;
+  return usesquelch ? 1 : 0;
+}
+void showAboutBox() {
+  menuopen = true;
+  tft.drawRoundRect(10, 6, 300, 230, 5, ActiveColor);
+  tft.fillRoundRect(12, 8, 296, 226, 5, BackgroundColor);
+  tftPrint(ACENTER, textUI(71), 155, 13, ActiveColor, ActiveColorSmooth, 28);
+  tftPrint(ACENTER, textUI(72), 155, 55, ActiveColor, ActiveColorSmooth, 28);
+  tftPrint(ACENTER, "github.com/PE5PVB/TEF6686_ESP32", 155, 38, PrimaryColor, PrimaryColorSmooth, 16);   // SverTEF MOD: the link moved up here
+  tftPrint(ARIGHT, "ohmytime", 145, 80, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ARIGHT, "HyperDX", 145, 95, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ALEFT, "MCelliotG", 155, 80, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ALEFT, "andimik", 155, 95, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ARIGHT, "DXHR05", 145, 110, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ARIGHT, "NoobishSVK", 145, 125, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ALEFT, "yo2ldk", 155, 110, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ALEFT, "Justin_Peng(Portable)", 155, 125, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ARIGHT, "Overland DX", 145, 140, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ALEFT, "elektronik232", 155, 140, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ARIGHT, "KOTYA8", 145, 155, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ALEFT, "mrwish7", 155, 155, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ARIGHT, "lxsxl", 145, 170, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ALEFT, "leryfm", 155, 170, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ARIGHT, "marsel90-1", 145, 185, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ALEFT, "lawendel", 155, 185, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ARIGHT, "KB8U", 145, 200, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ALEFT, MOD_AUTHOR, 22, 215, SecondaryColor, SecondaryColorSmooth, 16);   // SverTEF MOD team
+  tftPrint(ARIGHT, MOD_COAUTHOR ", " MOD_DEVELOPER, 298, 215, SecondaryColor, SecondaryColorSmooth, 16);
+  if (hardwaremodel == PORTABLE_TOUCH_ILI9341) {
+    tft.fillRoundRect(240, 36, 60, 40, 6, FrameColor);
+    tft.drawRoundRect(240, 36, 60, 40, 6, ActiveColor);
+    tftPrint(ACENTER, "OK", 270, 44, uiOnFrameColor(), FrameColor, 28);
+  }
+}
+
+
+void SetSquelchMode(byte mode) {
+  autosquelch = mode == 2;
+  fixedsquelch = mode >= 3;
+  usesquelch = mode == 1 || fixedsquelch;
+  if (fixedsquelch) squelchlevel = mode - 3;
+}
+
+int SquelchLevelValue() {                                                                       // Fixed squelch level in the internal Squelch scale
+  return squelchlevel == 100 ? 920 : ((int)squelchlevel - 10) * 10;
+}
+
+// Draws the mode in PrimaryColor with the unit of a fixed level in ActiveColor, like the
+// other level items. The pair is placed as one block at (x, y) with the given datum.
+void DrawSquelchMode(TFT_eSprite &spr, int x, int y, uint8_t datum) {
+  String text;
+  String unittext;
+  if (autosquelch) text = textUI(86);
+  else if (!fixedsquelch) text = usesquelch ? textUI(31) : textUI(30);
+  else if (squelchlevel == 100) text = String(textUI(357)) + " ST";
+  else {
+    int value = SquelchLevelValue();
+    int shown;
+    if (unit == 1) shown = ((value * 100) + 10875) / 1000;
+    else if (unit == 2) shown = round((float(value) / 10.0 - 10.0 * log10(75) - 90.0) * 10.0) / 10;
+    else shown = value / 10;
+    text = String(textUI(357)) + " " + String(shown, DEC) + " ";
+    unittext = unitString[unit];
+  }
+
+  int total = spr.textWidth(text) + spr.textWidth(unittext);
+  int left = x;
+  if (datum == TC_DATUM) left = x - total / 2;
+  if (datum == TR_DATUM) left = x - total;
+  spr.setTextDatum(TL_DATUM);
+  spr.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+  spr.drawString(text, left, y);
+  if (unittext.length()) {
+    spr.setTextColor(ActiveColor, ActiveColorSmooth, false);
+    spr.drawString(unittext, left + spr.textWidth(text), y);
+  }
+}
+
+void Infoboxprint(const char* input) {
+  String text = input;
+  int newlineIndex = text.indexOf('\n');
+
+  if (newlineIndex != -1) {
+    String line1 = text.substring(0, newlineIndex);
+    String line2 = text.substring(newlineIndex + 1);
+    if (menu) {
+      tftPrint(ACENTER, line1, 155, 48, ActiveColor, ActiveColorSmooth, 28);
+      tftPrint(ACENTER, line2, 155, 78, ActiveColor, ActiveColorSmooth, 28);
+    } else if (setupmode) {
+      tftPrint(ACENTER, line1, 155, 40, ActiveColor, ActiveColorSmooth, 28);
+      tftPrint(ACENTER, line2, 155, 70, ActiveColor, ActiveColorSmooth, 28);
+    } else {
+      FrequencySprite.drawString(line1, 100, 5);
+      FrequencySprite.drawString(line2, 100, 25);
+    }
+  } else {
+    if (menu) {
+      tftPrint(ACENTER, text, 155, 78, ActiveColor, ActiveColorSmooth, 28);
+    } else if (setupmode) {
+      tftPrint(ACENTER, text, 155, 70, ActiveColor, ActiveColorSmooth, 28);
+    } else {
+      FrequencySprite.drawString(text, 100, 15);
+    }
+  }
+}
+
+String removeNewline(String inputString) {
+  String outputString = "";
+  for (int i = 0; i < inputString.length(); i++) {
+    if (inputString[i] == '\n') {
+      outputString += ' ';
+    } else {
+      outputString += inputString[i];
+    }
+  }
+  return outputString;
+}
+
+void drawButton(const char* text, byte button_number, bool active, bool selected, int yOffset, bool showUnderline, int spacingY) {
+  const int buttonWidth = 70;
+  const int buttonHeight = 30;
+  const int spacingX = 10;
+  const int numColumns = 4;
+  const int numRows = 5;
+
+  const int startX = 6;
+  const int startY = 35 + yOffset;
+
+  if (button_number >= numColumns * numRows) return;
+
+  int row = button_number / numColumns;
+  int col = button_number % numColumns;
+
+  int x = startX + col * (buttonWidth + spacingX);
+  int y = startY + row * (buttonHeight + spacingY);
+
+  // Draw the selection outline
+  if (selected) {
+    tft.drawRect(x - 2, y - 2, buttonWidth + 4, buttonHeight + 4, PrimaryColor);
+    tft.drawRect(x - 1, y - 1, buttonWidth + 2, buttonHeight + 2, PrimaryColor);
+  } else {
+    tft.drawRect(x - 2, y - 2, buttonWidth + 4, buttonHeight + 4, BackgroundColor);
+    tft.drawRect(x - 1, y - 1, buttonWidth + 2, buttonHeight + 2, BackgroundColor);
+  }
+
+
+  // Draw the button fill
+  uiButton(tft, x, y, 70, 30);
+
+
+  // Draw the small line at the bottom (narrower, centered, and 3px up)
+  int lineHeight = 4;                         // Height of the bottom line
+  int lineWidth = (buttonWidth / 2) - 6;      // Half the button width, minus 6px
+  int lineX = x + (buttonWidth - lineWidth) / 2; // Center the line horizontally
+  int lineY = y + buttonHeight - lineHeight - 3; // Move the line 3px up
+  if (button_number != 19 && showUnderline) tft.fillRect(lineX, lineY, lineWidth, lineHeight, (active ? InsignificantColor : GreyoutColor));
+
+  // Draw the button text
+  tftPrint(ACENTER, text, x + buttonWidth / 2, y + (buttonHeight / 4) - 2, ActiveColor, ActiveColorSmooth, 16);
+}
+
+String shortLine(String text) {
+  String tempText = text;
+
+  if (PSSprite.textWidth(tempText + "...") > 155) { // Include "..." in width check
+    while (PSSprite.textWidth(tempText + "...") > 155 && tempText.length() > 0) {
+      // Safely remove the last UTF-8 character
+      int lastCharIndex = tempText.length() - 1;
+      while (lastCharIndex > 0 && (tempText[lastCharIndex] & 0xC0) == 0x80) {
+        lastCharIndex--; // Skip over continuation bytes
+      }
+      tempText = tempText.substring(0, lastCharIndex); // Remove last character
+    }
+    text = tempText + "..."; // Add "..." to the truncated text
+  }
+  return text;
+}
+
+// Startup-function settings shared by touch and physical controls.
+// Edits are staged: OK applies, MODE cancels. Actions always start at No.
+static byte setupValue;
+static bool meterCalibrationActive;
+
+bool IsSetupPage(byte page) {
+  return page == SCREENSETTINGS || page == DEVICESETTINGS;
+}
+int SetupMenuTitle(byte page) {
+  if (page == SCREENSETTINGS) return 337;
+  if (page == DEVICESETTINGS) return 335;
+  return 189 + page - 1;
+}
+// Screen: frequency font, 180 degree flip, frequency keypad, touch calibration (touch model only).
+// Device: hardware model, reverse encoder, optical encoder, invert colours,
+//         ARS display, analog meter full scale, factory reset.
+static byte ScreenItemCount() {
+  return hardwaremodel == PORTABLE_TOUCH_ILI9341 ? 4 : 3;
+}
+static byte DeviceItemCount() {
+  return dynamicspi ? 8 : 7;                                                                   // Dynamic SPI speed only on hardware that supports it
+}
+static bool SetupIsAction(byte page, byte item) {        // yes / no prompts
+  return (page == SCREENSETTINGS && item == 3) || (page == DEVICESETTINGS && item == 6);
+}
+int SetupMenuLabel(byte page, byte item) {
+  if (page == MAINSETTINGS && item == 0) return 334;
+  if (page == DISPLAYSETTINGS && item == 9) return 336;
+  const int screen[] = {85, 340, 331, 283};
+  const int device[] = {108, 338, 339, 341, 350, 342, 343, 81};
+  if (page == SCREENSETTINGS && item < ScreenItemCount()) return screen[item];
+  if (page == DEVICESETTINGS && item < DeviceItemCount()) return device[item];
+  return 0;
+}
+static byte SetupCurrentValue(byte page, byte item) {
+  if (page == SCREENSETTINGS) {
+    switch (item) {
+      case 0: return freqfont;
+      case 1: return displayflip;
+      case 2: return freqKeypadEnabled;
+    }
+  }
+  if (page == DEVICESETTINGS) {
+    switch (item) {
+      case 0: return hardwaremodel;
+      case 1: return rotarymode;
+      case 2: return optenc;
+      case 3: return invertdisplay;
+      case 4: return arsdisplay;
+      case 7: return spispeed;
+    }
+  }
+  return 0;
+}
+static String SetupValueText(byte page, byte item, byte value) {
+  if (page == SCREENSETTINGS && item == 0) return FreqFont[value];
+  if (page == DEVICESETTINGS && item == 0) return textUI(109 + value);
+  if (SetupIsAction(page, item)) return textUI(value ? 345 : 344);
+  if (page == DEVICESETTINGS && item == 5) return textUI(349);
+  if (page == DEVICESETTINGS && item == 7) {
+    if (value == SPI_SPEED_AUTO) return textUI(86);
+    if (value == SPI_SPEED_DEFAULT) return String(textUI(204)) + " " + String(SPI_FREQUENCY / 1000000, DEC) + " MHz";
+    return String(value * 10, DEC) + " MHz";
+  }
+  return textUI(value ? 31 : 30);
+}
+String SetupMenuValue(byte page, byte item) {
+  if (!IsSetupPage(page) || SetupIsAction(page, item) || (page == DEVICESETTINGS && item == 5)) return "";
+  return SetupValueText(page, item, SetupCurrentValue(page, item));
+}
+static void DrawSetupValue() {
+  uiPopupBg(OneBigLineSprite, -11, -88);
+  if (menupage == SCREENSETTINGS && menuitem == 0) {   // SverTEF MOD: title + sample in the font being chosen
+    byte keep = freqfont;
+    freqfont = setupValue;
+    extrasFreqFontPreview();
+    freqfont = keep;
+  }
+  OneBigLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+  OneBigLineSprite.setTextDatum(TC_DATUM);
+  OneBigLineSprite.drawString(SetupValueText(menupage, menuitem, setupValue), 135, 0);
+  OneBigLineSprite.pushSprite(24, 118);
+}
+String FitSetupText(String text, int width) {
+  if (FullLineSprite.textWidth(text) <= width) return text;
+  while (text.length() && FullLineSprite.textWidth(text + "...") > width) {
+    int last = text.length() - 1;
+    while (last > 0 && (static_cast<unsigned char>(text[last]) & 0xC0) == 0x80) --last;
+    text.remove(last);
+  }
+  return text + "...";
+}
+void DrawSetupTitle(String text, int y, int color, int smoothColor) {
+  text.replace("\n", " ");
+  // OneBigLineSprite has the same 28 px font as the existing popup titles.
+  int split = -1;
+  if (OneBigLineSprite.textWidth(text) > 270) {
+    split = text.length();
+    while (split > 0 && OneBigLineSprite.textWidth(text.substring(0, split)) > 270) {
+      --split;
+      while (split > 0 && (static_cast<unsigned char>(text[split]) & 0xC0) == 0x80) --split;
+    }
+    int space = text.lastIndexOf(' ', split);
+    if (space > 0) split = space;
+  }
+  if (split >= 0) {
+    tftPrint(ACENTER, text.substring(0, split), 155, y, color, smoothColor, 28);
+    int next = split;
+    if (text[next] == ' ') ++next;
+    tftPrint(ACENTER, text.substring(next), 155, y + 30, color, smoothColor, 28);
+  } else {
+    tftPrint(ACENTER, text, 155, y + 30, color, smoothColor, 28);
+  }
+}
+void SetupPrompt(int label) {
+  // Clear the title band first: a one-line prompt sits on the row where a two-line
+  // prompt has its second line, so without this the texts overlap (issue #968).
+  // The value row and the touch buttons below are left alone.
+  tft.setViewport(13, 30, 292, 88);
+  uiPopupBg(tft, 0, 0);
+  tft.resetViewport();
+  DrawSetupTitle(textUI(label), 48, ActiveColor, ActiveColorSmooth);
+}
+void DrawTouchCalibrationScreen() {
+  tft.fillScreen(BackgroundColor);
+  // Keep both texts clear of the four 31 x 31 calibration targets.
+  DrawSetupTitle(textUI(283), 45, PrimaryColor, PrimaryColorSmooth);
+  DrawSetupTitle(textUI(282), 120, ActiveColor, ActiveColorSmooth);
+}
+static byte SetupValueCount() {
+  if (menupage == SCREENSETTINGS && menuitem == 0) return sizeof(FreqFont) / sizeof(FreqFont[0]);
+  if (menupage == DEVICESETTINGS && menuitem == 0) return RADIO_HARDWARE_CNT;
+  if (menupage == DEVICESETTINGS && menuitem == 7) return SPI_SPEED_COUNT;
+  return 2;
+}
+static void CueSetupValue() {
+  if (meterCalibrationActive) return;
+  const byte count = SetupValueCount();
+  if (count == 2) cueOnOff(setupValue); else cuePosition(setupValue, count);
+}
+void OpenSetupMenu() {
+  if (!SetupMenuLabel(menupage, menuitem)) return;
+  setupValue = SetupCurrentValue(menupage, menuitem);
+  menuopen = true;
+  cueOpen();
+  uiPopupBg(tft, 13, 30);
+  showMenuOpenTouchButtons();
+  int label = SetupMenuLabel(menupage, menuitem);
+  if (menupage == SCREENSETTINGS && menuitem == 3) label = 346;
+  if (menupage == DEVICESETTINGS && menuitem == 6) label = 347;
+  SetupPrompt(label);
+  if (menupage == DEVICESETTINGS && menuitem == 5) {
+    meterCalibrationActive = true;
+    analogWrite(SMETERPIN, 511);
+  }
+  DrawSetupValue();
+  CueSetupValue();
+}
+void AdjustSetupMenu(bool dir) {
+  if (meterCalibrationActive) return;
+  const byte count = SetupValueCount();
+  setupValue = (setupValue + (dir ? 1 : count - 1)) % count;
+  DrawSetupValue();
+  CueSetupValue();
+}
+void CancelSetupMenu() {
+  if (meterCalibrationActive) analogWrite(SMETERPIN, 0);
+  meterCalibrationActive = false;
+  setupValue = 0;
+}
+void AcceptSetupMenu() {
+  if (!SetupMenuLabel(menupage, menuitem)) {
+    CancelSetupMenu();
+    menuopen = false;
+    BuildMenu();
+    return;
+  }
+  if (menupage == SCREENSETTINGS) {
+    switch (menuitem) {
+      case 0: freqfont = setupValue; break;
+      case 1: ApplyScreenFlip(setupValue); break;
+      case 2: freqKeypadEnabled = setupValue; break;
+      case 3:
+        if (setupValue && hardwaremodel == PORTABLE_TOUCH_ILI9341) RunTouchCalibration();
+        break;
+    }
+  } else if (menupage == DEVICESETTINGS) {
+    switch (menuitem) {
+      case 0: hardwaremodel = setupValue; break;
+      case 1:
+        rotarymode = setupValue;
+        EEPROM.writeByte(EE_BYTE_ROTARYMODE, rotarymode);
+        EEPROM.commit();
+        break;
+      case 2:
+        optenc = setupValue;
+        EEPROM.writeByte(EE_BYTE_OPTENC, optenc);
+        EEPROM.commit();
+        break;
+      case 3:
+        invertdisplay = setupValue;
+        tft.invertDisplay(!invertdisplay);
+        EEPROM.writeByte(EE_BYTE_INVERTDISPLAY, invertdisplay);
+        EEPROM.commit();
+        break;
+      case 4: ApplyArsDisplay(setupValue); break;
+      case 7:
+        spispeed = setupValue;
+#ifdef DYNAMIC_SPI_SPEED
+        if (spispeed == SPI_SPEED_DEFAULT) {
+          tft.setSPISpeed(SPI_FREQUENCY / 1000000);
+        } else if (spispeed == SPI_SPEED_AUTO) {
+          setAutoSpeedSPI();
+        } else {
+          tft.setSPISpeed(spispeed * 10);
+        }
+#endif
+        EEPROM.writeByte(EE_BYTE_SPISPEED, spispeed);
+        EEPROM.commit();
+        break;
+      case 6:
+        if (setupValue) {
+          SetupPrompt(348);
+          WaitSetupControlsReleased();
+          DefaultSettings(); // Same complete reset (including presets) as BW + encoder at boot.
+          ESP.restart();
+          return;
+        }
+        break;
+    }
+  }
+  cueConfirm();
+  CancelSetupMenu();
+  menuopen = false;
+  BuildMenu();
+}
+void BackSetupMenu() {
+  cueBack();
+  CancelSetupMenu();
+  if (menuopen) {
+    menuopen = false;
+  } else {
+    byte parent = menupage == SCREENSETTINGS ? DISPLAYSETTINGS : MAINSETTINGS;
+    menuitem = menupage == SCREENSETTINGS ? 9 : 0;
+    menuoption = ITEM1 + menuitem * ITEM_GAP;
+    menupage = parent;
+    submenu = true;
+  }
+  BuildMenu();
+}

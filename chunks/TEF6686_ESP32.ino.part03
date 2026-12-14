@@ -1,0 +1,1047 @@
+reqColor, FreqColorSmooth, false);
+        } else {
+          FrequencySprite.unloadFont();
+          FrequencySprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FrequencySprite.setTextDatum(TC_DATUM);
+          if (language == LANGUAGE_CHS) FrequencySprite.loadFont(FONT16_CHS); else FrequencySprite.loadFont(uiFont16);
+        }
+
+        switch (mode) {
+          case 0:
+            FrequencySprite.drawString(String(freq / 100) + "." + (freq % 100 < 10 ? "0" : "") + String(freq % 100) + " ", 218, -6);
+            freqold = freq;
+            break;
+
+          case 1: Infoboxprint(textUI(34)); break;
+          case 2: Infoboxprint(textUI(290)); break;
+          case 3: Infoboxprint(textUI(291)); break;
+          case 4: Infoboxprint(textUI(295)); break;
+          case 5: Infoboxprint(textUI(284)); break;
+        }
+
+        if (extrasMsShowFreq()) FrequencySprite.pushSprite(46, 46);   // SverTEF MOD v1.4: also with the spectrum
+        FrequencySprite.unloadFont();
+        if (mode == 5) delay(1000);
+      }
+    }
+  }
+
+  if (spispeed == SPI_SPEED_AUTO) setAutoSpeedSPI();
+  rdsreset = true;
+  licold = 254;
+  ECCold = 253;
+  afmethodBold = false;
+  aid_counterold = 0;
+  dropout = false;
+
+  if (wifi && remoteip != IPAddress(0, 0, 0, 0)) {
+    Udp.beginPacket(remoteip, 9030);
+    if (band == BAND_FM) {
+      Udp.print("from=TEF_tuner_" + String(stationlistid, DEC) + ";freq=" + String(frequency) + "0000");
+    } else if (band == BAND_OIRT) {
+      Udp.print("from=TEF_tuner_" + String(stationlistid, DEC) + ";freq=" + String(frequency_OIRT) + "0000");
+    } else {
+      Udp.print("from=TEF_tuner_" + String(stationlistid, DEC) + ";freq=" + String(frequency_AM) + "000");
+    }
+    Udp.endPacket();
+  }
+  tuningtimer = millis();
+
+  if (!rdsflagreset && !screenmute && !afscreen && !rdsstatscreen) {
+    ShowRDSLogo(false);
+    if (!advancedRDS) {
+      FullLineSprite.fillSprite(BackgroundColor);
+      FullLineSprite.drawLine(283, 0, 283, 19, FrameColor);
+      FullLineSprite.pushSprite(36, 220);
+      tft.fillCircle(314, 223, 2, GreyoutColor);
+      tft.fillCircle(314, 234, 2, GreyoutColor);
+    } else {
+      RDSSprite.fillSprite(BackgroundColor);
+      RDSSprite.pushSprite(36, 220);
+      tft.fillCircle(203, 223, 2, GreyoutColor);
+      tft.fillCircle(203, 234, 2, GreyoutColor);
+    }
+    rdsflagreset = true;
+  }
+}
+
+void ShowSignalLevel() {
+  SAvg = (((SAvg * 9) + 5) / 10) + SStatus;
+  SAvg2 = (((SAvg2 * 9) + 5) / 10) + CN;
+  SAvg4 = (((SAvg4 * 9) + 5) / 10) + WAM;
+  SAvg5 = (((SAvg5 * 9) + 5) / 10) + USN;
+
+  float sval = 0;
+  int16_t smeter = 0;
+
+  if (SStatus > 0) {
+    if (SStatus < 1000) {
+      sval = 51 * ((pow(10, (((float)SStatus) / 1000))) - 1);
+      smeter = int16_t(sval);
+    } else {
+      smeter = 511;
+    }
+  }
+
+  SStatus = SAvg / 10;
+  CN = SAvg2 / 10;
+  MP = SAvg4 / 10;
+  US = SAvg5 / 10;
+
+  if (!screenmute) {
+    if (millis() - SNRupdatetimer >= TIMER_SNR_TIMER) {
+      SNRupdatetimer = millis();
+      if (!advancedRDS) {
+        if (CN > (CNold + 1) || CN < (CNold - 1)) {
+          if (CNold == 0) tftPrint(ARIGHT, "--", 234, msBoxY(165), BackgroundColor, BackgroundColor, 16); else tftPrint(ARIGHT, String(CNold), 234, msBoxY(165), BackgroundColor, BackgroundColor, 16);
+          if (tuned) {
+            if (CN == 0) tftPrint(ARIGHT, "--", 234, msBoxY(165), PrimaryColor, PrimaryColorSmooth, 16); else tftPrint(ARIGHT, String(CN), 234, msBoxY(165), PrimaryColor, PrimaryColorSmooth, 16);
+            CNold = CN;
+          } else {
+            tftPrint(ARIGHT, "--", 234, msBoxY(165), PrimaryColor, PrimaryColorSmooth, 16);
+            CNold = 0;
+          }
+        }
+        byte MPprint;
+        MPprint = constrain(map(MP, 0, 1000, 0, 99), 0, 99);
+
+        if (MPprint != MPold) {
+          tftReplace(ARIGHT, String(MPold), (band < BAND_GAP ? String(MPprint) : "--"), 299, msBoxY(165), PrimaryColor, PrimaryColorSmooth, BackgroundColor, 16);
+          MPold = MPprint;
+        }
+
+        byte USprint;
+        USprint = constrain(map(US, 0, 1000, 0, 99), 0, 99);
+
+        if (USprint != USold) {
+          tftReplace(ARIGHT, String(USold), (band < BAND_GAP ? String(USprint) : "--"), 299, msBoxY(147), PrimaryColor, PrimaryColorSmooth, BackgroundColor, 16);
+          USold = USprint;
+        }
+      }
+    }
+
+    if (!menu) analogWrite(SMETERPIN, smeter);
+
+    int SStatusprint = 0;
+    if (unit == 0) SStatusprint = SStatus;
+    if (unit == 1) SStatusprint = ((SStatus * 100) + 10875) / 100;
+    if (unit == 2) SStatusprint = round((float(SStatus) / 10.0 - 10.0 * log10(75) - 90.0) * 10.0);
+
+    static int DisplayedSignalSegments = 0;
+    static uint16_t sMeterOldColor = 0;
+
+    // Threshold colours belong to the large numeric level, not to the S-meter.
+    // Raw SStatus is always 0.1 dBuV, independently of the selected display unit.
+    uint16_t meterColor = (SStatus >= 600) ? 0xF800 : ((SStatus >= 400) ? 0x07E0 : 0xFFE0);
+    bool signalChanged = SStatusprint > (SStatusold + 3) || SStatusprint < (SStatusold - 3);
+    bool colorChanged = meterColor != sMeterOldColor;
+
+    if (signalChanged || colorChanged) {
+      if (advancedRDS) {
+        tftReplace(ARIGHT, String(SStatusold / 10) + "." + String(abs(SStatusold % 10)),
+                   String(SStatusprint / 10) + "." + String(abs(SStatusprint % 10)),
+                   273, 51, meterColor, meterColor, BackgroundColor, 16);
+      } else {
+        if (SStatusold / 10 != SStatusprint / 10 || colorChanged) {
+          tftReplace(ARIGHT, String(SStatusold / 10), String(SStatusprint / 10),
+                     280, msLayout ? 400 : 104, meterColor, meterColor, BackgroundColor, 48);
+        }
+        tftReplace(ALEFT, "." + String(abs(SStatusold % 10)),
+                   "." + String(abs(SStatusprint % 10)),
+                   285, msLayout ? 400 : 102, meterColor, meterColor, BackgroundColor, 28);
+
+        // Native SverTEF 1.5.5 S-meter: themed bar without a peak marker.
+        if (band < BAND_GAP) {
+          DisplayedSignalSegments = constrain(map(SStatus / 10, 0, 70, 0, 100), 0, 87);
+        } else {
+          DisplayedSignalSegments = constrain((SStatus + 200) / 10, 0, 87);
+        }
+
+        HSV hsv1 = RGB565toHSV(BarInsignificantColor);
+        HSV hsv2 = RGB565toHSV(BarSignificantColor);
+
+        int gradientStart = (87 * 25) / 100;
+        int gradientEnd = (87 * 60) / 100;
+
+        for (int i = 0; i < min(DisplayedSignalSegments, gradientStart); i++) {
+          tft.fillRect(16 + 2 * i, 105, 2, 6, BarInsignificantColor);
+        }
+
+        if (DisplayedSignalSegments > gradientStart) {
+          for (int i = gradientStart; i < min(DisplayedSignalSegments, gradientEnd); i++) {
+            float h = map(i, gradientStart, gradientEnd, hsv1.h, hsv2.h);
+            float s = map(i, gradientStart, gradientEnd, hsv1.s * 100, hsv2.s * 100) / 100.0;
+            float v = map(i, gradientStart, gradientEnd, hsv1.v * 100, hsv2.v * 100) / 100.0;
+            uint16_t gradientColor = HSVtoRGB565(h, s, v);
+            tft.fillRect(16 + 2 * i, 105, 2, 6, gradientColor);
+          }
+        }
+
+        if (DisplayedSignalSegments > gradientEnd) {
+          for (int i = gradientEnd; i < DisplayedSignalSegments; i++) {
+            tft.fillRect(16 + 2 * i, 105, 2, 6, BarSignificantColor);
+          }
+        }
+
+        int greyStart = 16 + 2 * DisplayedSignalSegments;
+        int greyWidth = 2 * (87 - DisplayedSignalSegments);
+        tft.fillRect(greyStart, 105, greyWidth, 6, GreyoutColor);
+      }
+
+      SStatusold = SStatusprint;
+      sMeterOldColor = meterColor;
+    }
+  }
+
+  if (!seek) {
+    if (tuned && CN > 15 && SStatus > 300) {
+      if (!setextendbw) {
+        setextendbw = true;
+        radio.extendBW(true);
+      }
+    } else {
+      if (setextendbw) {
+        setextendbw = false;
+        radio.extendBW(false);
+      }
+    }
+  }
+
+  if (wifi && remoteip != IPAddress(0, 0, 0, 0) && millis() >= udptimer + 2000) {
+    udptimer = millis();
+    Udp.beginPacket(remoteip, 9030);
+    Udp.print("from=TEF_tuner_" + String(stationlistid, DEC) + ";RcvLevel=" + String(SStatus / 10));
+    Udp.endPacket();
+  }
+}
+
+void ShowRDSLogo(bool status) {
+  if (!screenmute) {
+    if (status != RDSstatusold) {
+      if (status) {
+        extrasRdsLogo(RDSColor);
+      } else {
+        extrasRdsLogo(GreyoutColor);
+      }
+    }
+    RDSstatusold = status;
+  }
+}
+
+void ShowStereoStatus() {
+  if (StereoToggle) {
+    if (band < BAND_GAP) Stereostatus = radio.getStereoStatus(); else Stereostatus = false;
+    if (Stereostatus != Stereostatusold) {
+      if (Stereostatus && !screenmute) {
+        tft.drawBitmap(32, 5, stereoIcon(), 32, 22, StereoColor);
+      } else {
+        if (!screenmute) {
+          tft.drawBitmap(32, 5, stereoIcon(), 32, 22, GreyoutColor);
+        }
+      }
+      Stereostatusold = Stereostatus;
+    }
+  }
+}
+
+void ShowOffset() {
+  if (OStatus != OStatusold) {
+    if (millis() - offsetupdatetimer >= TIMER_OFFSET_TIMER) {
+      offsetupdatetimer = millis();
+    } else {
+      return;
+    }
+
+    int baseX = 13; // Left boundary
+    int baseY = 2; // Top boundary
+    int width = 4; // Max width
+    int height = 26; // Max height
+
+    int centerX = baseX + width / 2;    // Center dot X
+    int centerY = baseY + height / 2;   // Center dot Y
+
+    // **Move arrows 3px further from the dot**
+    int arrowGap = 3; // Space between dot and arrows
+    int arrowWidth = 9; // Arrow stretch size
+    int leftArrowBaseX = centerX - arrowWidth - arrowGap;  // Shift left arrow further left
+    int rightArrowBaseX = centerX + arrowWidth + arrowGap; // Shift right arrow further right
+
+    int arrowBaseYTop = baseY + 1; // Adjusted top Y position
+    int arrowBaseYBottom = baseY + height - 1;
+
+    if (band < BAND_GAP) {
+      if (OStatus < -250) {
+        // Left arrow active (▶)
+        tft.fillTriangle(leftArrowBaseX, arrowBaseYTop, centerX - arrowGap, centerY, leftArrowBaseX, arrowBaseYBottom, GreyoutColor);
+        // Center dot
+        tft.fillCircle(centerX, centerY, 3, GreyoutColor);
+        // Right arrow dimmed (◀)
+        tft.fillTriangle(rightArrowBaseX, arrowBaseYTop, centerX + arrowGap, centerY, rightArrowBaseX, arrowBaseYBottom, SignificantColor);
+        tuned = false;
+      } else if (USN < 250 && WAM < 250 && OStatus > -250 && OStatus < 250 && !SQ) {
+        // Both arrows dimmed
+        tft.fillTriangle(leftArrowBaseX, arrowBaseYTop, centerX - arrowGap, centerY, leftArrowBaseX, arrowBaseYBottom, GreyoutColor);
+        tft.fillTriangle(rightArrowBaseX, arrowBaseYTop, centerX + arrowGap, centerY, rightArrowBaseX, arrowBaseYBottom, GreyoutColor);
+        // Center dot active
+        tft.fillCircle(centerX, centerY, 3, InsignificantColor);
+        tuned = true;
+      } else if (OStatus > 250) {
+        // Right arrow active (◀)
+        tft.fillTriangle(rightArrowBaseX, arrowBaseYTop, centerX + arrowGap, centerY, rightArrowBaseX, arrowBaseYBottom, GreyoutColor);
+        // Center dot dimmed
+        tft.fillCircle(centerX, centerY, 3, GreyoutColor);
+        // Left arrow dimmed (▶)
+        tft.fillTriangle(leftArrowBaseX, arrowBaseYTop, centerX - arrowGap, centerY, leftArrowBaseX, arrowBaseYBottom, SignificantColor);
+        tuned = false;
+      } else {
+        // Everything dimmed
+        tft.fillTriangle(leftArrowBaseX, arrowBaseYTop, centerX - arrowGap, centerY, leftArrowBaseX, arrowBaseYBottom, GreyoutColor);
+        tft.fillTriangle(rightArrowBaseX, arrowBaseYTop, centerX + arrowGap, centerY, rightArrowBaseX, arrowBaseYBottom, GreyoutColor);
+        tft.fillCircle(centerX, centerY, 3, GreyoutColor);
+        tuned = false;
+      }
+    } else {
+      if (OStatus < -2) {
+        // Left arrow active (▶)
+        tft.fillTriangle(leftArrowBaseX, arrowBaseYTop, centerX - arrowGap, centerY, leftArrowBaseX, arrowBaseYBottom, GreyoutColor);
+        tft.fillCircle(centerX, centerY, 3, GreyoutColor);
+        // Right arrow dimmed (◀)
+        tft.fillTriangle(rightArrowBaseX, arrowBaseYTop, centerX + arrowGap, centerY, rightArrowBaseX, arrowBaseYBottom, SignificantColor);
+        tuned = false;
+      } else if (OStatus >= -2 && OStatus <= 2 && !SQ) {
+        tft.fillTriangle(leftArrowBaseX, arrowBaseYTop, centerX - arrowGap, centerY, leftArrowBaseX, arrowBaseYBottom, GreyoutColor);
+        tft.fillTriangle(rightArrowBaseX, arrowBaseYTop, centerX + arrowGap, centerY, rightArrowBaseX, arrowBaseYBottom, GreyoutColor);
+        tft.fillCircle(centerX, centerY, 3, InsignificantColor);
+        tuned = true;
+      } else if (OStatus > 2) {
+        // Right arrow active (◀)
+        tft.fillTriangle(rightArrowBaseX, arrowBaseYTop, centerX + arrowGap, centerY, rightArrowBaseX, arrowBaseYBottom, GreyoutColor);
+        tft.fillCircle(centerX, centerY, 3, GreyoutColor);
+        // Left arrow dimmed (▶)
+        tft.fillTriangle(leftArrowBaseX, arrowBaseYTop, centerX - arrowGap, centerY, leftArrowBaseX, arrowBaseYBottom, SignificantColor);
+        tuned = false;
+      } else {
+        tft.fillTriangle(leftArrowBaseX, arrowBaseYTop, centerX - arrowGap, centerY, leftArrowBaseX, arrowBaseYBottom, GreyoutColor);
+        tft.fillTriangle(rightArrowBaseX, arrowBaseYTop, centerX + arrowGap, centerY, rightArrowBaseX, arrowBaseYBottom, GreyoutColor);
+        tft.fillCircle(centerX, centerY, 3, GreyoutColor);
+        tuned = false;
+      }
+    }
+    OStatusold = OStatus;
+  }
+}
+
+void ShowBW() {
+  if (!BWtune && !freqkeypadtune && !freqBandPicker && millis() - bwupdatetimer >= TIMER_BW_TIMER) {
+    bwupdatetimer = millis();
+  } else {
+    if (!BWtune && !freqkeypadtune && !freqBandPicker) return;
+  }
+
+  if (BW != BWOld || BWreset) {
+    if (BWset == 0) tftReplace(ARIGHT, String (BWOld, DEC), String (BW, DEC), 203, 4, BWAutoColor, BWAutoColorSmooth, BackgroundColor, 28); else tftReplace(ARIGHT, String (BWOld, DEC), String (BW, DEC), 203, 4, PrimaryColor, PrimaryColorSmooth, BackgroundColor, 28);
+    BWOld = BW;
+    BWreset = false;
+    if (wifi && remoteip != IPAddress(0, 0, 0, 0)) {
+      Udp.beginPacket(remoteip, 9030);
+      Udp.print("from=TEF_tuner_" + String(stationlistid, DEC) + ";bandwidth=" + String(BW * 1000));
+      Udp.endPacket();
+    }
+  }
+}
+
+void ShowModLevel() {
+  if (showmodulation) {
+    int segments;
+    MStatus = (MStatus > 120) ? 120 : MStatus;
+
+    if (seek || SQ) {
+      MStatus = 0;
+    }
+
+    segments = constrain(map(MStatus, 0, 120, 0, 86), 0, 86);
+
+    if (segments < DisplayedSegments && (millis() - ModulationpreviousMillis >= 20)) {
+      DisplayedSegments = max(DisplayedSegments - 3, segments);
+      ModulationpreviousMillis = millis();
+    } else if (segments > DisplayedSegments) {
+      DisplayedSegments = segments;
+    }
+
+    DisplayedSegments = constrain(DisplayedSegments, 0, 86);
+
+    if (DisplayedSegments > peakholdold) {
+      peakholdold = DisplayedSegments;
+      peakholdmillis = millis();
+    }
+
+    if (millis() - peakholdmillis >= 1000) {
+      if (millis() - ModulationpeakPreviousMillis >= 20) {
+        peakholdold = max(peakholdold - 3, DisplayedSegments);
+        ModulationpeakPreviousMillis = millis();
+      }
+    }
+
+    peakholdold = constrain(peakholdold, 0, 86);
+
+    // Skip redraw when nothing changed
+    static int prevDisplayedSegments = -1;
+    static int prevPeakhold = -1;
+    if (!modLevelForceRedraw && DisplayedSegments == prevDisplayedSegments && peakholdold == prevPeakhold) {
+      return;
+    }
+    modLevelForceRedraw = false;
+
+    // Pre-computed gradient color lookup table (cached, recomputed only on theme change)
+    static uint16_t modGradient[87];
+    static uint16_t cachedInsigColor = 0;
+    static uint16_t cachedSigColor = 0;
+    static bool gradientReady = false;
+
+    if (!gradientReady || cachedInsigColor != ModBarInsignificantColor || cachedSigColor != ModBarSignificantColor) {
+      HSV hsv1 = RGB565toHSV(ModBarInsignificantColor);
+      HSV hsv2 = RGB565toHSV(ModBarSignificantColor);
+      int gStart = (86 * 25) / 100;
+      int gEnd = (86 * 60) / 100;
+      for (int i = 0; i < 87; i++) {
+        if (i < gStart) {
+          modGradient[i] = ModBarInsignificantColor;
+        } else if (i < gEnd) {
+          float h = map(i, gStart, gEnd, hsv1.h, hsv2.h);
+          float s = map(i, gStart, gEnd, hsv1.s * 100, hsv2.s * 100) / 100.0;
+          float v = map(i, gStart, gEnd, hsv1.v * 100, hsv2.v * 100) / 100.0;
+          modGradient[i] = HSVtoRGB565(h, s, v);
+        } else {
+          modGradient[i] = ModBarSignificantColor;
+        }
+      }
+      cachedInsigColor = ModBarInsignificantColor;
+      cachedSigColor = ModBarSignificantColor;
+      gradientReady = true;
+    }
+
+    // Draw bar segments using cached gradient colors
+    for (int i = 0; i < DisplayedSegments; i++) {
+      tft.fillRect(16 + 2 * i, 133, 2, 6, modGradient[i]);
+    }
+
+    // Grey out from end of bar to end of scale (87 segments = x 16..189)
+    int greyStart = 16 + 2 * DisplayedSegments;
+    int greyWidth = (16 + 2 * 87) - greyStart;
+    tft.fillRect(greyStart, 133, greyWidth, 6, GreyoutColor);
+
+    // Draw peak hold marker
+    int peakHoldPosition = constrain(16 + 2 * peakholdold, 16, 16 + 2 * 86);
+    tft.fillRect(peakHoldPosition, 133, 2, 6, (MStatus > 80) ? ModBarSignificantColor : PrimaryColor);
+
+    if (millis() - peakholdmillis >= 1000) {
+      if (peakholdold <= DisplayedSegments || peakholdold >= 86) {
+        tft.fillRect(peakHoldPosition, 133, 2, 6, GreyoutColor);
+      }
+    }
+
+    prevDisplayedSegments = DisplayedSegments;
+    prevPeakhold = peakholdold;
+  }
+}
+
+// Tune to the AF or EON frequency under the cursor on the AF/EON screen (discussion #425). An
+// AF belongs to the same station, so PI, PS and RT are kept, but the AF and EON tables are
+// relative to the tuned frequency and start over as soon as the new frequency delivers RDS; if
+// the PI turns out to be different showPI() clears the rest anyway. A mapped EON frequency is
+// another station, so start clean there.
+void AFCursorTune() {
+  uint16_t freq;
+  if (band != BAND_FM || !AFCursorTarget(freq)) return;
+  if (freq == 0) {                                                                              // The PI cell: show the full mapping of that network (discussion #779)
+    EONMapOpen();
+    cueConfirm();
+    return;
+  }
+  if (freq == frequency) {
+    cueConfirm();
+    return;
+  }
+  bool isAF = afpagenr == 1;
+  if (afhome == 0) afhome = frequency;
+  if (!isAF) afhomeclear = true;
+  frequency = freq;
+  if (isAF) radio.rebuildAFEON(); else radio.clearRDS(fullsearchrds);
+  radio.SetFreq(frequency);
+  ShowFreq(0);
+  store = true;
+  if (XDRGTKUSB || XDRGTKTCP) DataPrint("T" + String((frequency + ConverterSet * 100) * 10) + "\n");
+  cueConfirm();
+  if (!isAF) {
+    afpagenr = 1;
+    BuildAFScreen();
+  } else {
+    ShowAFHome();
+  }
+}
+
+// The start frequency sits just left of the tuned frequency while we are away from it,
+// as "94.70 > 95.00". Bottom left is taken by the PI code.
+void ShowAFHome() {
+  static String afhomeold;
+  if (screenmute || !afscreen) return;
+  String text = afhome ? String(afhome / 100) + "." + (afhome % 100 < 10 ? "0" : "") + String(afhome % 100) + " >" : "";
+  tftReplace(ARIGHT, afhomeold, text, 246, 201, ActiveColor, ActiveColorSmooth, BackgroundColor, 16);
+  afhomeold = text;
+}
+
+void AFCursorHome() {
+  if (afhome == 0 || band != BAND_FM) return;
+  bool clear = afhomeclear;
+  frequency = afhome;
+  afhome = 0;
+  afhomeclear = false;
+  if (clear) radio.clearRDS(fullsearchrds);
+  else if (radio.afeonrebuild) radio.afeonrebuild = false;                                      // Nothing came in on the AF, so the tables still belong to the home frequency
+  else radio.rebuildAFEON();                                                                    // The tables were rebuilt for the AF, so they must follow us back
+  radio.SetFreq(frequency);
+  ShowFreq(0);
+  store = true;
+  if (XDRGTKUSB || XDRGTKTCP) DataPrint("T" + String((frequency + ConverterSet * 100) * 10) + "\n");
+  cueBack();
+  if (clear) {
+    afpagenr = 1;
+    BuildAFScreen();
+  } else {
+    ShowAFHome();
+  }
+}
+
+// Key lock (discussion #353). MODE and BAND held together for 1.5 s toggle it; while locked the
+// encoder, the buttons, the touch screen and the keypad only make the LOCK label flash, and
+// the squelch potmeter is no longer read. Remote control keeps working. Not stored: a restart
+// unlocks.
+void ShowKeyLock(bool flash) {
+  if (screenmute || advancedRDS || afscreen || rdsstatscreen || menu || BWtune || freqkeypadtune || freqBandPicker) return;
+  int color = flash ? ActiveColor : SecondaryColor;
+  tft.fillRect(2, 36, 40, 62, BackgroundColor);                                                 // Where MAN / AUTO / MEM sit
+  tft.fillRoundRect(2, 58, 40, 18, 2, color);
+  tftPrint(ACENTER, "LOCK", 22, 60, BackgroundColor, color, 16);
+}
+
+void KeyLockFlash() {
+  ShowKeyLock(true);
+  delay(200);
+  ShowKeyLock(false);
+}
+
+void KeyLockToggle() {
+  unsigned long start = millis();                                                               // Both must stay down for 1.5 s
+  while (digitalRead(MODEBUTTON) == LOW && digitalRead(BANDBUTTON) == LOW && millis() - start < 1500) delay(10);
+  if (millis() - start < 1500) {
+    while (digitalRead(MODEBUTTON) == LOW || digitalRead(BANDBUTTON) == LOW) delay(50);
+    return;
+  }
+  keylock = !keylock;
+  if (keylock) cueConfirm(); else cueBack();
+  memorystore = false;
+  ShowTuneMode();
+  while (digitalRead(MODEBUTTON) == LOW || digitalRead(BANDBUTTON) == LOW) delay(50);
+  delay(100);
+}
+
+void KeyLockInput() {
+  bool button = digitalRead(MODEBUTTON) == LOW || digitalRead(BANDBUTTON) == LOW || digitalRead(BWBUTTON) == LOW || digitalRead(ROTARY_BUTTON) == LOW;
+  if (!button && rotary == 0) return;
+  rotary = 0;
+  tottimer = millis();
+  if (batteryWarningActive) {
+    batteryWarningActive = false;
+    BuildDisplay();
+  } else if (screensavertriggered) {
+    WakeToSleep(REVERSE);
+  } else {
+    unsigned long start = millis();
+    while ((digitalRead(MODEBUTTON) == LOW || digitalRead(BANDBUTTON) == LOW) && millis() - start < 1000) {
+      if (digitalRead(MODEBUTTON) == LOW && digitalRead(BANDBUTTON) == LOW) {
+        KeyLockToggle();
+        return;
+      }
+      delay(10);
+    }
+    KeyLockFlash();
+  }
+  while (digitalRead(MODEBUTTON) == LOW || digitalRead(BANDBUTTON) == LOW || digitalRead(BWBUTTON) == LOW || digitalRead(ROTARY_BUTTON) == LOW) delay(50);
+  rotary = 0;                                                                                   // Pulses that came in meanwhile
+}
+
+void showAutoSquelch(bool mode) {
+  if (mode) {
+    drawIcon(223, msBoxY(145), AutoSQ, 18, 18, PrimaryColor);
+  } else {
+    drawIcon(223, msBoxY(145), AutoSQ, 18, 18, BackgroundColor);
+  }
+}
+
+// EON traffic announcement switching (discussion #411). When another network of the tuned
+// station starts a traffic announcement (group 14B, or 14A variant 13 with TA set, or PTY 31
+// Alarm) and the tuned station has told us where that network can be heard, tune there for
+// the duration of the announcement and come back afterwards.
+void EONTATune(int freq) {
+  radio.clearRDS(fullsearchrds);
+  frequency = freq;
+  radio.SetFreq(frequency);
+  ShowFreq(0);
+  if (XDRGTKUSB || XDRGTKTCP) DataPrint("T" + String((frequency + ConverterSet * 100) * 10) + "\n");
+}
+
+void EONTAReturn() {
+  eontaactive = false;
+  eontacooldown = millis();                                                                     // No ping-pong on a flapping TA flag
+  EONTATune(eontahome);
+}
+
+void doEONTA() {
+  if (band != BAND_FM) {
+    radio.rds.eonTA = false;
+    eontaactive = false;
+    return;
+  }
+
+  if (!eontaactive) {
+    if (!radio.rds.eonTA) return;
+    int target = radio.rds.eonTAfreq;
+    uint16_t pi = radio.rds.eonTApi;
+    radio.rds.eonTA = false;
+    if (!eontaswitch || seek || scandxmode || memorystore || afscreen || rdsstatscreen) return;
+    if ((tunemode == TUNE_MEM && pisquelch) || !radio.rds.piLocked || target == frequency) return;
+    if (millis() - eontacooldown < 30000) return;
+    eontahome = frequency;
+    eontatarget = target;
+    eontapi = pi;
+    eontaactive = true;
+    eontastart = millis();
+    eontardstimer = millis();
+    EONTATune(target);
+    return;
+  }
+
+  if (frequency != eontatarget) {                                                               // Tuned away by the user, a scan or a remote: stay there
+    eontaactive = false;
+    eontacooldown = millis();
+    return;
+  }
+
+  unsigned long away = millis() - eontastart;
+  if (radio.rds.hasRDS) eontardstimer = millis();
+  bool announcement = radio.rds.hasTA || radio.rds.stationTypeCode == 31;
+  bool back = false;
+  if (radio.rds.piLocked && radio.rds.correctPI != eontapi) back = true;                         // Another station on that frequency
+  else if (!radio.rds.piLocked && away > 3000) back = true;                                     // Nothing confirmed there
+  else if (radio.rds.piLocked && away > 3000 && !announcement) back = true;                     // Announcement is over
+  else if (millis() - eontardstimer > 5000) back = true;                                        // RDS lost
+  else if (away > 180000) back = true;                                                          // Watchdog
+  if (back) EONTAReturn();
+}
+
+void doSquelch() {
+  // PI squelch (discussion #421): on a memory channel with a stored PI the audio only opens
+  // when that PI is confirmed. Another PI mutes at once, RDS loss mutes after a short hold.
+  static unsigned long pilosttimer;
+  static bool pishown;
+  bool piactive = pisquelch && tunemode == TUNE_MEM && band < BAND_GAP && presets[memorypos].RDSPI[0] != '\0';
+  bool piblock = false;
+  if (piactive) {
+    uint16_t storedPI = (uint16_t)strtol(presets[memorypos].RDSPI, NULL, 16);
+    if (radio.rds.hasRDS) pilosttimer = millis();
+    if (!radio.rds.piLocked || radio.rds.correctPI != storedPI || millis() - pilosttimer > 3000) piblock = true;
+  }
+  pisquelchblock = piblock;
+
+  // The squelch box shows "PI" while the PI squelch is the reason for the mute. Squelchold is
+  // set to -2 whenever the main screen is rebuilt, so that is the cue to draw it again.
+  bool mainscreen = !screenmute && !advancedRDS && !afscreen && !rdsstatscreen && !BWtune && !freqkeypadtune && !freqBandPicker && !menu;
+  if (piblock && mainscreen && (!pishown || Squelchold == -2)) {
+    if (language == LANGUAGE_CHS) SquelchSprite.loadFont(FONT16_CHS); else SquelchSprite.loadFont(FONT16);
+    SquelchSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+    SquelchSprite.fillSprite(BackgroundColor);
+    SquelchSprite.drawString("PI", 0, 0);
+    SquelchSprite.pushSprite(223, 147);
+    SquelchSprite.unloadFont();
+    pishown = true;
+    Squelchold = -3;
+  } else if (!piblock && pishown) {
+    pishown = false;
+    Squelchold = -2;                                                                            // Bring the normal squelch indication back
+    if (autosquelch && mainscreen) {
+      tft.fillRect(223, 147, 27, 19, BackgroundColor);
+      showAutoSquelch(true);
+    }
+  }
+
+  if (!XDRGTKUSB && !XDRGTKTCP && usesquelch && !autosquelch && (fixedsquelch || !keylock)) Squelch = fixedsquelch ? SquelchLevelValue() : extrasManualSquelch();
+  if (Squelch < - 800) Squelch = -100;
+  if (Squelch > 900) Squelch = 920;
+
+  if (unit == 0) SquelchShow = Squelch / 10;
+  if (unit == 1) SquelchShow = ((Squelch * 100) + 10875) / 1000;
+  if (unit == 2) SquelchShow = round((float(Squelch) / 10.0 - 10.0 * log10(75) - 90.0) * 10.0) / 10;
+
+  if (autosquelch) {
+    if (band < BAND_GAP) {
+      if ((USN < fmscansens * 30) && (WAM < 230) && (OStatus < 100 && OStatus > -100) && (!scandxmode || !scanmute) && !piblock) {
+        if (SQ || BWreset) {
+          if (!seek) radio.setUnMute();
+          if (!screenmute && !seek) {
+            drawIcon(249, 4, Speaker, 28, 24, GreyoutColor);
+          }
+          autosquelchtimer = millis();
+          SQ = false;
+        }
+      } else {
+        if ((!SQ || BWreset) && (millis() >= autosquelchtimer + 1000)) {
+          radio.setMute();
+          if (!screenmute && !seek) {
+            drawIcon(249, 4, Speaker, 28, 24, PrimaryColor);
+          }
+          autosquelchtimer = millis();
+          SQ = true;
+        }
+      }
+    } else {
+      if ((USN < amscansens * 30) && (OStatus < 20 && OStatus > -20) && (!scandxmode || !scanmute)) {
+        if (!seek) radio.setUnMute();
+        if (!screenmute && !seek) {
+          drawIcon(249, 4, Speaker, 28, 24, GreyoutColor);
+        }
+        SQ = false;
+      } else {
+        radio.setMute();
+        if (!screenmute && !seek) {
+          drawIcon(249, 4, Speaker, 28, 24, PrimaryColor);
+        }
+        SQ = true;
+      }
+    }
+  } else {
+    if (language == LANGUAGE_CHS) SquelchSprite.loadFont(FONT16_CHS); else SquelchSprite.loadFont(uiFont16);
+
+    if (!XDRGTKUSB && !XDRGTKTCP && usesquelch && (!scandxmode || !scanmute)) {
+      if (!screenmute && !advancedRDS && !afscreen && !rdsstatscreen && !piblock) {
+        if (!BWtune && !freqkeypadtune && !freqBandPicker && !menu && (Squelch > Squelchold + 2 || Squelch < Squelchold - 2)) {
+          SquelchSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          SquelchSprite.fillSprite(BackgroundColor);
+          if (Squelch == -100) {
+            SquelchSprite.drawString("--", 0, 0);
+          } else if (Squelch == 920) {
+            SquelchSprite.drawString("ST", 0, 0);
+          } else {
+            SquelchSprite.drawString(String(SquelchShow), 0, 0);
+          }
+          SquelchSprite.pushSprite(223, msBoxY(147));
+          Squelchold = Squelch;
+        }
+      }
+    }
+
+    if ((XDRGTKUSB || XDRGTKTCP) && (!scandxmode || !scanmute)) {
+      if (!XDRMute) {
+        if (Squelch != -1) {
+          if ((Squelch < SStatus || Squelch == -100 || Squelch == 0) && !piblock) {
+            if (!seek) radio.setUnMute();
+            if (!screenmute && !seek) {
+              drawIcon(249, 4, Speaker, 28, 24, GreyoutColor);
+            }
+            SQ = false;
+          } else {
+            radio.setMute();
+            if (!screenmute && !seek) {
+              drawIcon(249, 4, Speaker, 28, 24, PrimaryColor);
+            }
+            SQ = true;
+          }
+        } else {
+          if (Stereostatus && !piblock) {
+            radio.setUnMute();
+            if (!screenmute && !seek) {
+              drawIcon(249, 4, Speaker, 28, 24, GreyoutColor);
+            }
+            SQ = false;
+          } else {
+            radio.setMute();
+            if (!screenmute && !seek) {
+              drawIcon(249, 4, Speaker, 28, 24, PrimaryColor);
+            }
+            SQ = true;
+          }
+        }
+        if (!screenmute && usesquelch && !advancedRDS && !afscreen && !rdsstatscreen && !piblock) {
+          if (Squelch != Squelchold) {
+            SquelchSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+            SquelchSprite.fillSprite(BackgroundColor);
+
+            if (Squelch == -1) {
+              SquelchSprite.drawString("ST", 0, 0);
+            } else if (Squelch == 0) {
+              SquelchSprite.drawString("--", 0, 0);
+            } else {
+              SquelchSprite.drawString(String(SquelchShow), 0, 0);
+            }
+            if (Squelch != Squelchold) {
+              SquelchSprite.pushSprite(223, msBoxY(147));
+            }
+            Squelchold = Squelch;
+          }
+        }
+      }
+    } else if (usesquelch && (!scandxmode || !scanmute)) {
+      if (Squelch != 920) {
+        // SverTEF MOD v1.4: 1 dB hysteresis, no flicker of the audio and the icon at the threshold
+        if (!piblock && (Squelch == -100 || Squelch == 0 || (SQ ? SStatus > Squelch + 10 : SStatus > Squelch - 10))) {
+          if (!seek) radio.setUnMute();
+          if (!screenmute && !seek) {
+            drawIcon(249, 4, Speaker, 28, 24, GreyoutColor);
+          }
+          SQ = false;
+        } else {
+          radio.setMute();
+          if (!screenmute && !seek) {
+            drawIcon(249, 4, Speaker, 28, 24, PrimaryColor);
+          }
+          SQ = true;
+        }
+      } else {
+        if (Stereostatus && !piblock) {
+          if (!seek) radio.setUnMute();
+          if (!screenmute && !seek) {
+            drawIcon(249, 4, Speaker, 28, 24, GreyoutColor);
+          }
+          SQ = false;
+        } else {
+          radio.setMute();
+          if (!screenmute && !seek) {
+            drawIcon(249, 4, Speaker, 28, 24, PrimaryColor);
+          }
+          SQ = true;
+        }
+      }
+    } else if (!scandxmode || !scanmute) {
+      // No signal squelch in use, so the PI squelch drives the mute on its own
+      static bool piblockold;
+      if (piblock != piblockold) {
+        if (piblock) radio.setMute(); else if (!seek) radio.setUnMute();
+        if (!screenmute && !seek) drawIcon(249, 4, Speaker, 28, 24, piblock ? PrimaryColor : GreyoutColor);
+        SQ = piblock;
+        piblockold = piblock;
+      }
+    }
+  }
+  SquelchSprite.unloadFont();
+}
+
+void updateBW() {//todo air
+  if (BWset == 0) {
+    if (!BWtune && !freqkeypadtune && !freqBandPicker && !screenmute && !advancedRDS && !afscreen && !rdsstatscreen) {
+      tft.fillRoundRect(248, 36, 69, 18, 2, SecondaryColor);
+      tftPrint(ACENTER, "AUTO BW", 282, 38, BackgroundColor, SecondaryColor, 16);
+    }
+    radio.setFMABandw();
+  } else {
+    if (!BWtune && !freqkeypadtune && !freqBandPicker && !screenmute && !advancedRDS && !afscreen && !rdsstatscreen) {
+      tft.fillRoundRect(248, 36, 69, 18, 2, GreyoutColor);
+      tftPrint(ACENTER, "AUTO BW", 282, 38, BackgroundColor, GreyoutColor, 16);
+    }
+  }
+}
+
+void updateiMS() {
+  if (band < BAND_GAP) {
+    if (iMSset == 0) {
+      if (!screenmute && !advancedRDS && !afscreen && !rdsstatscreen && !BWtune && !freqkeypadtune && !freqBandPicker) {
+        tft.fillRoundRect(249, 57, 30, 18, 2, SecondaryColor);
+        tftPrint(ACENTER, "iMS", 265, 59, BackgroundColor, SecondaryColor, 16);
+      }
+      radio.setiMS(1);
+    } else {
+      if (!screenmute && !advancedRDS && !afscreen && !rdsstatscreen && !BWtune && !freqkeypadtune && !freqBandPicker) {
+        tft.fillRoundRect(249, 57, 30, 18, 2, GreyoutColor);
+        tftPrint(ACENTER, "iMS", 265, 59, BackgroundColor, GreyoutColor, 16);
+      }
+      radio.setiMS(0);
+    }
+  }
+}
+
+void updateEQ() {
+  if (band < BAND_GAP) {
+    if (EQset == 0) {
+      if (!screenmute && !advancedRDS && !afscreen && !rdsstatscreen && !BWtune && !freqkeypadtune && !freqBandPicker) {
+        tft.fillRoundRect(287, 57, 30, 18, 2, SecondaryColor);
+        tftPrint(ACENTER, "EQ", 301, 59, BackgroundColor, SecondaryColor, 16);
+      }
+      radio.setEQ(1);
+    } else {
+      if (!screenmute && !advancedRDS && !afscreen && !rdsstatscreen && !BWtune && !freqkeypadtune && !freqBandPicker) {
+        tft.fillRoundRect(287, 57, 30, 18, 2, GreyoutColor);
+        tftPrint(ACENTER, "EQ", 301, 59, BackgroundColor, GreyoutColor, 16);
+      }
+      radio.setEQ(0);
+    }
+  }
+}
+
+void updateCodetect() {
+  if (
+    band > BAND_GAP && band != BAND_AIR) {
+    if (WAM) {
+      tftPrint(ALEFT, "CO", 50, 61, PrimaryColor, PrimaryColorSmooth, 16);
+    } else {
+      tftPrint(ALEFT, "CO", 50, 61, BackgroundColor, BackgroundColor, 16);
+    }
+  }
+}
+
+void updateSWMIBand() {
+  switch (SWMIBandPos) {
+    case SW_MI_BAND_11M:
+    case SW_MI_BAND_13M:
+    case SW_MI_BAND_15M:
+    case SW_MI_BAND_16M:
+    case SW_MI_BAND_19M:
+    case SW_MI_BAND_22M:
+    case SW_MI_BAND_25M:
+    case SW_MI_BAND_31M:
+    case SW_MI_BAND_41M:
+    case SW_MI_BAND_49M:
+    case SW_MI_BAND_60M:
+    case SW_MI_BAND_75M:
+    case SW_MI_BAND_90M:
+    case SW_MI_BAND_120M:
+    case SW_MI_BAND_160M:
+      FrequencySprite.drawString(SWMIBandstring + " ", 0, 0);
+      beepresetstart = true;
+      if (audiofeedback && beepresetstop) {
+        EdgeBeeper();
+        beepresetstop = false;
+      }
+      break;
+
+    case SW_MI_BAND_GAP:
+      beepresetstop = true;
+      if (audiofeedback && beepresetstart) {
+        EdgeBeeper();
+        beepresetstart = false;
+      }
+      break;
+  }
+}
+
+void doBW() {
+  if (band < BAND_GAP) {
+    if (BWset > 16) BWset = 0;
+
+    switch (BWset) {
+      case 1: radio.setFMBandw(56); break;
+      case 2: radio.setFMBandw(64); break;
+      case 3: radio.setFMBandw(72); break;
+      case 4: radio.setFMBandw(84); break;
+      case 5: radio.setFMBandw(97); break;
+      case 6: radio.setFMBandw(114); break;
+      case 7: radio.setFMBandw(133); break;
+      case 8: radio.setFMBandw(151); break;
+      case 9: radio.setFMBandw(168); break;
+      case 10: radio.setFMBandw(184); break;
+      case 11: radio.setFMBandw(200); break;
+      case 12: radio.setFMBandw(217); break;
+      case 13: radio.setFMBandw(236); break;
+      case 14: radio.setFMBandw(254); break;
+      case 15: radio.setFMBandw(287); break;
+      case 16: radio.setFMBandw(311); break;
+    }
+    BWsetFM = BWset;
+    if (!BWtune && !XDRGTKUSB && !XDRGTKTCP) EEPROM.writeByte(EE_BYTE_BWSET_FM, BWsetFM);   // Remote clients do not overwrite the stored setting
+
+    if ((XDRGTKUSB || XDRGTKTCP) && !XDRScan) {
+      switch (BWset) {
+        case 0: DataPrint("W0\n"); break;
+        case 1: DataPrint("W56000\n"); break;
+        case 2: DataPrint("W64000\n"); break;
+        case 3: DataPrint("W72000\n"); break;
+        case 4: DataPrint("W84000\n"); break;
+        case 5: DataPrint("W97000\n"); break;
+        case 6: DataPrint("W114000\n"); break;
+        case 7: DataPrint("W133000\n"); break;
+        case 8: DataPrint("W151000\n"); break;
+        case 9: DataPrint("W168000\n"); break;
+        case 10: DataPrint("W184000\n"); break;
+        case 11: DataPrint("W200000\n"); break;
+        case 12: DataPrint("W217000\n"); break;
+        case 13: DataPrint("W236000\n"); break;
+        case 14: DataPrint("W254000\n"); break;
+        case 15: DataPrint("W287000\n"); break;
+        case 16: DataPrint("W311000\n"); break;
+      }
+    }
+  } else {
+    if (BWset > 4) BWset = 1;
+
+    switch (BWset) {
+      case 1: radio.setAMBandw(3); break;
+      case 2: radio.setAMBandw(4); break;
+      case 3: radio.setAMBandw(6); break;
+      case 4: radio.setAMBandw(8); break;
+    }
+    BWsetAM = BWset;
+    if (!BWtune && !XDRGTKUSB && !XDRGTKTCP) EEPROM.writeByte(EE_BYTE_BWSET_AM, BWsetAM);
+  }
+  updateBW();
+  BWreset = true;
+  if (!BWtune) EEPROM.commit();
+}
+
+// Bandwidth selector. Cursor positions: FM 1 - 16 filters, 17 auto, 18 iMS, 19 EQ, 20 OK;
+// AM 1 - 4 filters, 20 OK. The filter under the cursor and an iMS or EQ toggle are applied
+// straight away, so the result can be heard. A push on a filter or on OK confirms: only
+// then is anything written to the EEPROM. MODE closes the selector and restores the
+// settings it was opened with. The underline marks the saved filter meanwhile.
+void BWSelectorOpen() {
+  BWsetOpen = BWset;
+  iMSsetOpen = iMSset;
+  EQsetOpen = EQset;
+  BuildBWSelector();
+  freq_in = 0;
+  BWtune = true;
+  cueOpen();
+}
+
+// One button of the selector; the underline marks the saved filter and the iMS / EQ state
+void drawBWButton(byte sel, bool selected) {
+  const char *label = sel == 20 ? "OK" : (band < BAND_GAP ? BWButtonLabelsFM : BWButtonLabelsAM)[sel - 1];
+  bool active = BWsetOpen == sel || (band < BAND_GAP && ((sel == 17 && BWsetOpen == 0) || (sel == 18 && !iMSset) || (sel == 19 && !EQset)));
+  drawButton(label, sel - 1, active, selected);
+}
+
+void BWSelectorPreview() {
+  if (band < BAND_GAP ? BWsettemp > 17 : BWsettemp > 4) return;  // iMS, EQ or OK
+  BWset = BWsettemp == 17 ? 0 : BWsettemp;
+  doBW();
+}
+
+static void BWSelectorApplyiMSEQ() {
+  if (!iMSset && !EQset) iMSEQ = 0;
+  else if (iMSset && EQset) iMSEQ = 2;
+  else if (!iMSset && EQset) iMSEQ = 3;
+  else iMSEQ = 4;
+  updateiMS();
+  updateEQ();
+  if (XDRGTKUSB || XDRGTKTCP) DataPrint("G" + String(!EQset) + String(!iMSset) + "\n");
+}
+
+void BWSelectorToggle(bool ims) {
+  if (ims) iMSset = !iMSset; else EQset = !EQset;
+  BWSelectorApplyiMSEQ();
+  cueOnOff(ims ? !iMSset : !EQset);  // Both settings store 0 for enabled.
+}
+
+void BWSelectorClose(bool save) {
+  if (save) {
+    EEPROM.writeByte(EE_BYTE_IMSSET, iMSset);
+    EEPROM.writeByte(EE_BYTE_EQSET, EQset);
+    cueConfirm();
+  } else {
+    BWset

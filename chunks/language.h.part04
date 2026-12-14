@@ -1,0 +1,1380 @@
+, // 3
+    "Calibra il misuratore analogico", // 4
+    "Modalità USB", // 5
+    "Codificatore impostato su ottico", // 6
+    "Codificatore impostato su standard", // 7
+    "Ricevitore FM/AM", // 8
+    "Sintonizzatore: !Nessuno!", // 9
+    "Volume", // 10
+    "Convertitore", // 11
+    "Limite banda bassa", // 12
+    "Limite banda alta", // 13
+    "Offset livello RF FM", // 14
+    "Soglia stereo", // 15
+    "Angolo di taglio alto", // 16
+    "Soglia di taglio alto", // 17
+    "Soglia di basso livello", // 18
+    "Luminosità", // 19
+    "Imposta volume", // 20
+    "Offset convertitore", // 21
+    "Limite banda bassa", // 22
+    "Limite banda alta", // 23
+    "Offset di livello", // 24
+    "Soglia separazione stereo", // 25
+    "Frequenza angolo di taglio alto", // 26
+    "Soglia di taglio alto", // 27
+    "Soglia di basso livello", // 28
+    "Luminosità display", // 29
+    "Off", // 30
+    "On", // 31
+    "PREMI MODE PER USCIRE E MEMORIZZARE", // 32
+    "PREMI BAND PER CHIUDERE", // 33
+    "SCANSIONE...", // 34
+    "Sintonizzatore non rilevato", // 35
+    "Guadagno antenna AM", // 36
+    "AGC FM", // 37
+    "Mostra errori RDS", // 38
+    "Lingua", // 39
+    "Scegli lingua", // 40
+    "PI bloccato CT sync", // 41
+    "Errore! Nessun segnale RDS", // 42
+    "Softmute FM", // 43
+    "Softmute AM", // 44
+    "Segnali acustici", // 45
+    "Regione", // 46
+    "Europa", // 47
+    "USA", // 48
+    "Mostra sottolineato in RDS", // 49
+    "Solo PS", // 50
+    "Wi-Fi attivo", // 51
+    "Configura Wi-Fi", // 52
+    "Connetti a: ", // 53
+    "per configurare Wi-Fi", // 54
+    "Tentativo di connessione Wi-Fi", // 55
+    "FALLITO!", // 56
+    "CONNESSO!", // 57
+    "IP client stationlist", // 58
+    "Mostra lunghezza d'onda SW", // 59
+    "Filtro RDS", // 60
+    "Mostra errori PI", // 61
+    "Usa squelch", // 62
+    "Misuratore modulazione", // 63
+    "Filtro anti-rumore AM", // 64
+    "Filtro anti-rumore FM", // 65
+    "Impostazioni predefinite caricate", // 66
+    "Uscita audio", // 67
+    "Consenti sintonia senza\ndisattivare screensaver", // 68
+    "Inverti colori display", // 69
+    "Informazioni software", // 70
+    "Codice principale:", // 71
+    "Contributori:", // 72
+    "Sconosciuto", // 73
+    "Opzioni screensaver", // 74
+    "Spegnimento automatico", // 75
+    "Schermo spento", // 76
+    "Tema", // 77
+    "Skin", // 78
+    "Applicazioni rilevate", // 79
+    "Min.", // 80
+    "Velocità dinamica SPI", // 81
+    "Sensibilità scansione", // 82
+    "NESSUNO", // 83
+    "Versione software", // 84
+    "Carattere frequenza", // 85
+    "Auto", // 86
+    "Nessun AF disponibile", // 87
+    "Nessun EON disponibile", // 88
+    "Nessun RT+ disponibile", // 89
+    "Passo FM predefinito", // 90
+    "Screensaver", // 91
+    "Sec", // 92
+    "Modalità orologio", // 93
+    "1% luminosità", // 94
+    "25% luminosità", // 95
+    "50% luminosità", // 96
+    "Offset livello RF AM", // 97
+    "Unità misuratore segnale", // 98
+    "Usa AF", // 99
+    "Seleziona banda FM", // 100
+    "Seleziona banda AM", // 101
+    "LW", // 102
+    "MW", // 103
+    "SW", // 104
+    "FM", // 105
+    "OIRT", // 106
+    "Ferma il risveglio schermo su sintonia", // 107
+    "Selettore modello", // 108
+    "Base", // 109
+    "Portatile", // 110
+    "Portatile touch", // 111
+    "Titolo", // 112
+    "Album", // 113
+    "Traccia", // 114
+    "Artista", // 115
+    "Composizione", // 116
+    "Movimento", // 117
+    "Direttore d'orchestra", // 118
+    "Compositore", // 119
+    "Gruppo", // 120
+    "Commento", // 121
+    "Genere", // 122
+    "Notizie", // 123
+    "Notizie locali", // 124
+    "Mercato azionario", // 125
+    "Sport", // 126
+    "Lotteria", // 127
+    "Oroscopo", // 128
+    "Divertimento quotidiano", // 129
+    "Salute", // 130
+    "Evento", // 131
+    "Scena", // 132
+    "Cinema", // 133
+    "TV", // 134
+    "Data/ora", // 135
+    "Meteo", // 136
+    "Traffico", // 137
+    "Allarme", // 138
+    "Pubblicità", // 139
+    "Sito web", // 140
+    "Altro", // 141
+    "PS breve", // 142
+    "PS lungo", // 143
+    "Ora", // 144
+    "Prossimo", // 145
+    "Parte", // 146
+    "Host", // 147
+    "Editor", // 148
+    "Frequenza", // 149
+    "Homepage", // 150
+    "Subcanale", // 151
+    "Linea diretta", // 152
+    "Telefono studio", // 153
+    "Telefono", // 154
+    "SMS studio", // 155
+    "SMS", // 156
+    "Email hotline", // 157
+    "Email studio", // 158
+    "Email", // 159
+    "Chat", // 160
+    "Centro chat", // 161
+    "Domanda voto", // 162
+    "Centro voto", // 163
+    "Luogo", // 164
+    "Appuntamento", // 165
+    "Identificatore", // 166
+    "Acquisto", // 167
+    "Ottenere dati", // 168
+    "Passo LW/MW predefinito", // 169
+    "Tangerine", // 170
+    "Ocean", // 171
+    "Indigo", // 172
+    "Opzioni batteria", // 173
+    "Mostra tensione", // 174
+    "Mostra percentuale", // 175
+    "Mostra RT grezzo", // 176
+    "Impostazioni principali", // 177
+    "Impostazioni audio", // 178
+    "Impostazioni display", // 179
+    "Impostazioni RDS", // 180
+    "Impostazioni FM", // 181
+    "Impostazioni AM", // 182
+    "Connettività e orologio", // 183
+    "PREMI MODE PER RITORNO", // 184
+    "Rilevatore CoCanale", // 185
+    "Sensibilità rilevatore isofrequenza", // 186
+    "Soglia rilevatore isofrequenza", // 187
+    "Contatore rilevatore CoCanale", // 188
+    "PRINCIPALE", // 189
+    "AUDIO", // 190
+    "DISPLAY", // 191
+    "RDS", // 192
+    "FM", // 193
+    "AM", // 194
+    "CONNETTI", // 195
+    "DX MODE", // 196
+    "AUTO MEM", // 197
+    "AM AGC", // 198
+    "FM de-enfasi", // 199
+    "Piccolo", // 200
+    "Grande", // 201
+    "Tutto", // 202
+    "PS veloce", // 203
+    "Predefinito", // 204
+    "Disattiva schermo su\nconnessione XDRGTK", // 205
+    "Miglioramento stereo FMSI", // 206
+    "Funzione disponibile solo su TEF6687/6689!", // 207
+    "Funzione non disponibile su skin selezionata!", // 208
+    "Inizia scansione\ncanali di memoria", // 209
+    "Ferma scansione\ncanali di memoria", // 210
+    "Tempo di attesa", // 211
+    "Inizia scansione DX", // 212
+    "Opzioni FM DX", // 213
+    "Abortito! Canale iniziale contrass. da saltare", // 214
+    "Auto ordina AF", // 215
+    "Canali di memoria", // 216
+    "Escludi", // 217
+    "Solo", // 218
+    "Annulla scansione automatica", // 219
+    "Correggi PI", // 220
+    "Segnale", // 221
+    "Disattiva audio\nmentre scansiona", // 222
+    "AEREO", // 223
+    "Premi per 5 sec. il pulsante di banda", // 224
+    "Spegni", // 225
+    "Schermo spento", // 226
+    "Disabilitato", // 227
+    "Nessuno", // 228
+    "Notizie", // 229
+    "Affari correnti", // 230
+    "Informazioni", // 231
+    "Sport", // 232
+    "Educazione", // 233
+    "Dramma", // 234
+    "Cultura", // 235
+    "Scienza", // 236
+    "Varietà", // 237
+    "Musica Pop", // 238
+    "Musica Rock", // 239
+    "Musica facile", // 240
+    "Classica leggera", // 241
+    "Classica seria", // 242
+    "Altra musica", // 243
+    "Meteo", // 244
+    "Finanza", // 245
+    "Programmi per bambini", // 246
+    "Affari sociali", // 247
+    "Religione", // 248
+    "Telefonata", // 249
+    "Viaggio", // 250
+    "Tempo libero", // 251
+    "Musica Jazz", // 252
+    "Musica Country", // 253
+    "Musica Nazionale", // 254
+    "Musica Oldies", // 255
+    "Musica Folk", // 256
+    "Documentario", // 257
+    "Test allarme", // 258
+    "Allarme!!!", // 259
+    "Iniziale", // 260
+    "Sempre", // 261
+    "Mostra orologio", // 262
+    "Mostra PS lungo", // 263
+    "Inizia frequenza", // 264
+    "Ferma frequenza", // 265
+    "Inizia canale memoria", // 266
+    "Ferma canale memoria", // 267
+    "Memorizza solo con RDS", // 268
+    "Inizia auto memoria", // 269
+    "Auto memoria", // 270
+    "ID Stationlist", // 271
+    "Trovato", // 272
+    "Abortito! Canali di memoria esauriti", // 273
+    "Abortito! L'utente ha premuto il pulsante", // 274
+    "Scansione terminata senza errori", // 275
+    "Cancella canali di memoria", // 276
+    "Cancellato", // 277
+    "Prevenire doppio PI", // 278
+    "Range", // 279
+    "Completo", // 280
+    "Tempo di attesa su\nsolo segnale", // 281
+    "Premi angolo evidenziato", // 282
+    "Per calibrare touchscreen", // 283
+    "Tieni premuto il tasto BW per\nfermare scanner DX", // 284
+    "Seleziona larghezza di banda", // 285
+    "Il tuo registro dei log", // 286
+    "Scarica registro dei log", // 287
+    "Registro dei log vuoto", // 288
+    "Vai in fondo", // 289
+    "Voce aggiunta\nal registro dei log", // 290
+    "Errore nell'aggiunta\nvoce al registro dei log", // 291
+    "Cancella registro", // 292
+    "Registro cancellato", // 293
+    "Cancellazione fallita", // 294
+    "Impossibile aggiungere voce!\nRegistro dei log pieno!", // 295
+    "Autologger", // 296
+    "Auto DST su tempo NTP", // 297
+    "Imposta offset orario NTP", // 298
+    "Registro dei log con + di 130 voci, il visualizzatore non può gestirle. Scarica il file CSV per gestirlo.", // 299
+    "Canada", // 300
+    "Collega questo dispositivo a una rete WiFi per abilitare le funzioni remote.", // 301
+    "Configura WiFi", // 302
+    "Rete nascosta", // 303
+    "Nome rete WiFi", // 304
+    "Inserisci SSID o seleziona una rete sopra", // 305
+    "Password", // 306
+    "Inserisci password", // 307
+    "Salva e connetti", // 308
+    "Scansiona di nuovo", // 309
+    "Connessione a", // 310
+    "Connesso a", // 311
+    "Ora puoi chiudere questa pagina.", // 312
+    "Impossibile connettersi a", // 313
+    "Clicca qui per riprovare", // 314
+    "Opzioni", // 315
+    "Seleziona WiFi", // 316
+    "Nessuna rete trovata. Aggiorna per scansionare di nuovo.", // 317
+    "Credenziali salvate", // 318
+    "Imposta password XDRGTK (max. 8 caratteri)", // 319
+    "Imposta ID utente rabbitears.info", // 320
+    "Imposta password rabbitears.info", // 321
+    "ID", // 322
+    "DHCP", // 323
+    "IP address", // 324
+    "Subnet mask", // 325
+    "Gateway", // 326
+    "Sintonia diretta", // 327
+    "Battery almost empty", // 328
+    "PRESS ANY BUTTON TO CLOSE", // 329
+    "Impostazioni input", // 330
+    "Tastiera frequenza", // 331
+    "INGRESSO", // 332
+    "MODE: INDIETRO", // 333
+    "Impostazioni dispositivo", // 334
+    "DISPOSITIVO", // 335
+    "Impostazioni schermo", // 336
+    "SCHERMO", // 337
+    "Inverti rotazione", // 338
+    "Encoder ottico", // 339
+    "Ruota schermo di 180°", // 340
+    "Inverti colori", // 341
+    "Indicatore analogico", // 342
+    "Ripristino di fabbrica", // 343
+    "No", // 344
+    "Sì", // 345
+    "Avviare calibrazione?", // 346
+    "Cancellare impostazioni\ne stazioni memorizzate?", // 347
+    "Rilasciare tutti\ni comandi", // 348
+    "Fondo scala", // 349
+    "ARS display", // 350
+    "On + morse", // 351
+    "Scarica palinsesto EiBi", // 352
+    "Download", // 353
+    "Download fallito", // 354
+    "Squelch PI", // 355
+    "Commutazione EON TA", // 356
+    "Fisso" // 357
+  },
+
+  { "Simplified Chinese", // Simplified Chinese
+    "飞梭方向改变了", // 1
+    "请释放按钮", // 2
+    "屏幕翻转了", // 3
+    "校准模拟S表", // 4
+    "USB 连机模式选择", // 5
+    "设置为光学编码器", // 6
+    "设置为标准编码器", // 7
+    "FM/AM TEF6686收音机", // 8
+    "没有收音芯片！", // 9
+    "音量", // 10
+    "偏移量", // 11
+    "FM 最低频率", // 12
+    "FM 最高频率", // 13
+    "FM信号偏移量", // 14
+    "立体声阈值", // 15
+    "高切角", // 16
+    "高切门限", // 17
+    "弱信号门限", // 18
+    "屏幕亮度", // 19
+    "设置音量", // 20
+    "设置频率偏移量", // 21
+    "设置 FM 最低频率", // 22
+    "设置 FM 最高频率", // 23
+    "设置信号值偏移量", // 24
+    "设置立体声门限", // 25
+    "设置高切角频率", // 26
+    "设置高切门限", // 27
+    "设置弱信号门限", // 28
+    "屏幕亮度", // 29
+    "关闭", // 30
+    "打开", // 31
+    "按 MODE 键退出并保存", // 32
+    "时钟模式", // 33
+    "搜索中...", // 34
+    "未检测到收音芯片", // 35
+    "AM 天线增益", // 36
+    "FM AGC", // 37
+    "显示 RDS 错误", // 38
+    "语言", // 39
+    "选择语言", // 40
+    "从RDS同步时间", // 41
+    "错误! 无RDS信号", // 42
+    "FM 软静噪", // 43
+    "AM 软静噪", // 44
+    "声音反馈", // 45
+    "国家与地区", // 46
+    "欧洲", // 47
+    "USA", // 48
+    "RDS 中显示下划线", // 49
+    "只有PS", // 50
+    "打开 Wifi", // 51
+    "Wi-Fi 配置", // 52
+    "连接到：", // 53
+    "配置 Wi-Fi", // 54
+    "尝试连接 Wifi 到", // 55
+    "失败.. 关闭 Wi-Fi", // 56
+    "连接成功！", // 57
+    "Stationlist 客户端 IP", // 58
+    "显示短波米波段", // 59
+    "RDS 过滤器", // 60
+    "显示 PI 错误", // 61
+    "使能静噪功能", // 62
+    "主画面显示 M 表", // 63
+    "AM 噪声消除", // 64
+    "FM 噪声消除", // 65
+    "恢复出厂设置", // 66
+    "音频输出选择", // 67
+    "盲操", // 68
+    "屏幕颜色反演", // 69
+    "关于", // 70
+    "主程序", // 71
+    "贡献者", // 72
+    "未知", // 73
+    "屏保选项", // 74
+    "倒计时休眠", // 75
+    "关闭屏幕", // 76
+    "主题 & 颜色", // 77
+    "布局", // 78
+    "检测到的应用程序", // 79
+    "分钟", // 80
+    "调整 SPI 通讯速率", // 81
+    "搜索灵敏度", // 82
+    "不可用", // 83
+    "固件版本", // 84
+    "频率字体", // 85
+    "自动", // 86
+    "AF 不可用", // 87
+    "EON 不可用", // 88
+    "RT+ 不可用", // 89
+    "FM 默认步进", // 90
+    "屏保", // 91
+    "秒", // 92
+    "时钟制式", // 93
+    "屏幕 1% 亮度", // 94
+    "屏幕 25% 亮度", // 95
+    "屏幕 50% 亮度", // 96
+    "AM 高频信号偏移", // 97
+    "信号单位", // 98
+    "使能 AF", // 99
+    "选择 FM 波段", // 100
+    "选择 AM 波段", // 101
+    "长波", // 102
+    "中波", // 103
+    "短波", // 104
+    "调频", // 105
+    "OIRT", // 106
+    "熄屏操作飞梭", // 107
+    "硬件型号选择", // 108
+    "原版", // 109
+    "便携版", // 110
+    "便携电阻触摸版", // 111
+    "Title", // 112
+    "Album", // 113
+    "Track", // 114
+    "Artist", // 115
+    "Composition", // 116
+    "Movement", // 117
+    "Conductor", // 118
+    "Composer", // 119
+    "Band", // 120
+    "Comment", // 121
+    "Genre", // 122
+    "News", // 123
+    "Local news", // 124
+    "Stockmarket", // 125
+    "Sport", // 126
+    "Lottery", // 127
+    "Horoscope", // 128
+    "Daily Diversion", // 129
+    "Health", // 130
+    "Event", // 131
+    "Scene", // 132
+    "Cinema", // 133
+    "TV", // 134
+    "Date/time", // 135
+    "Weather", // 136
+    "Traffic", // 137
+    "Alarm", // 138
+    "Advertisement", // 139
+    "Website", // 140
+    "Other", // 141
+    "Short PS", // 142
+    "Long PS", // 143
+    "Now", // 144
+    "Next", // 145
+    "Part", // 146
+    "Host", // 147
+    "Editor", // 148
+    "Frequency", // 149
+    "Homepage", // 150
+    "Subchannel", // 151
+    "Hotline", // 152
+    "Studio phone", // 153
+    "Phone", // 154
+    "SMS studio", // 155
+    "SMS", // 156
+    "Email hotline", // 157
+    "Email studio", // 158
+    "Email", // 159
+    "Chat", // 160
+    "Chat centre", // 161
+    "Vote question", // 162
+    "Vote centre", // 163
+    "Place", // 164
+    "Appointment", // 165
+    "Identifier", // 166
+    "Purchase", // 167
+    "获取数据", // 168
+    "长波/中波默认步进", // 169
+    "橘红", // 170
+    "海蓝", // 171
+    "靛青", // 172
+    "显示电池", // 173
+    "电压值", // 174
+    "电池百分比", // 175
+    "显示原始RT", // 176
+    "主要设置", // 177
+    "音频设置", // 178
+    "显示设置", // 179
+    "RDS 设置", // 180
+    "FM 设置", // 181
+    "AM 设置", // 182
+    "上位机 & 时钟", // 183
+    "按 MODE 键返回", // 184
+    "AM 载波跟踪", // 185
+    "设置跟踪灵敏度", // 186
+    "AM 载波跟踪层级", // 187
+    "设置跟踪层级", // 188
+    "主设置", // 189
+    "音频设置", // 190
+    "显示设置", // 191
+    "RDS", // 192
+    "FM", // 193
+    "AM", // 194
+    "连接&时钟", // 195
+    "DX模式", // 196
+    "扫描自动存台", // 197
+    "AM AGC", // 198
+    "FM去加重", // 199
+    "小", // 200
+    "大", // 201
+    "全部", // 202
+    "快速 PS", // 203
+    "默认", // 204
+    "XDRGTK 连结时冻结屏幕", // 205
+    "FMSI 立体声加强", // 206
+    "此功能仅限 TEF6687/6689!", // 207
+    "此主题不支持该功能!", // 208
+    "开始扫描存储信道", // 209
+    "停止扫描存储信道", // 210
+    "扫描等待时间", // 211
+    "开始 DX 扫描", // 212
+    "FM DX 选项", // 213
+    "取消! 所选信道被跳过.", // 214
+    "自动排列 AF", // 215
+    "已存储信道", // 216
+    "不扫描", // 217
+    "只扫描", // 218
+    "自动取消扫描", // 219
+    "正确的 PI", // 220
+    "信号", // 221
+    "扫描时静音", // 222
+    "航空", // 223
+    "按下波段键 5秒", // 224
+    "关机", // 225
+    "熄屏", // 226
+    "禁止", // 227
+    "无节目", // 228
+    "News", // 229
+    "Current Affairs", // 230
+    "Information", // 231
+    "Sport", // 232
+    "Education", // 233
+    "Drama", // 234
+    "Culture", // 235
+    "Science", // 236
+    "Varied", // 237
+    "Pop Music", // 238
+    "Rock Music", // 239
+    "Easy Listening", // 240
+    "Light Classical", // 241
+    "Serious Classical", // 242
+    "Other Music", // 243
+    "Weather", // 244
+    "Finance", // 245
+    "Children's Progs", // 246
+    "Social Affairs", // 247
+    "Religion", // 248
+    "Phone-In", // 249
+    "Travel", // 250
+    "Leisure", // 251
+    "Jazz Music", // 252
+    "Country Music", // 253
+    "National Music", // 254
+    "Oldies Music", // 255
+    "Folk Music", // 256
+    "Documentary", // 257
+    "警报测试", // 258
+    "警报!!!", // 259
+    "仅初次", // 260
+    "总是", // 261
+    "显示时间", // 262
+    "显示长的 PS", // 263
+    "开始频率", // 264
+    "停止频率", // 265
+    "开始的记忆信道", // 266
+    "停止的记忆信道", // 267
+    "只存储RDS电台", // 268
+    "开始搜索并存台", // 269
+    "自动搜台并存储", // 270
+    "电台列表ID", // 271
+    "搜索到", // 272
+    "取消! 存储已满", // 273
+    "取消! 用户终止了操作", // 274
+    "成功完成搜索", // 275
+    "删除存储信道", // 276
+    "删除了", // 277
+    "防止双 PI", // 278
+    "一定范围内", // 279
+    "全部", // 280
+    "无信号不停留", // 281
+    "触摸区边沿高亮", // 282
+    "校准触摸屏", // 283
+    "按住BW按钮停止DX扫描仪", // 284
+    "选择带宽", // 285
+    "你的 log记录", // 286
+    "下载 log记录", // 287
+    "log为空", // 288
+    "跳到底部", // 289
+    "添加到log记录", // 290
+    "更新失败!", // 291
+    "清除log记录", // 292
+    "log记录已清除", // 293
+    "清除失败", // 294
+    "log记录已满!", // 295
+    "自动记录日志", // 296
+    "联网自动同步本机时间", // 297
+    "设置NTP时区", // 298
+    "该日志包含超过130个条目，观看者无法处理。请下载CSV文件进行处理。", // 299
+    "加拿大", // 300
+    "将此设备连接到WiFi网络以启用远程功能。", // 301
+    "配置WiFi", // 302
+    "隐藏网络", // 303
+    "WiFi网络名称", // 304
+    "输入SSID或选择上方网络", // 305
+    "密码", // 306
+    "输入密码", // 307
+    "保存并连接", // 308
+    "重新扫描", // 309
+    "正在连接", // 310
+    "已连接到", // 311
+    "您现在可以关闭此页面。", // 312
+    "无法连接到", // 313
+    "点击此处重试", // 314
+    "选项", // 315
+    "选择WiFi", // 316
+    "未找到网络。刷新以重新扫描。", // 317
+    "凭据已保存", // 318
+    "设置XDRGTK密码（最多8个字符）", // 319
+    "设置rabbitears.info用户ID", // 320
+    "设置rabbitears.info密码", // 321
+    "ID", // 322
+    "DHCP", // 323
+    "IP address", // 324
+    "Subnet mask", // 325
+    "Gateway", // 326
+    "直接调谐", // 327
+    "Battery almost empty", // 328
+    "PRESS ANY BUTTON TO CLOSE", // 329
+    "输入设置", // 330
+    "频率数字键盘", // 331
+    "输入", // 332
+    "MODE: 返回", // 333
+    "设备设置", // 334
+    "设备", // 335
+    "屏幕设置", // 336
+    "屏幕", // 337
+    "反转旋钮方向", // 338
+    "光学编码器", // 339
+    "屏幕旋转180°", // 340
+    "反转颜色", // 341
+    "模拟信号表", // 342
+    "恢复出厂设置", // 343
+    "否", // 344
+    "是", // 345
+    "开始校准？", // 346
+    "清除设置和\n已存储的电台？", // 347
+    "松开所有\n按键及触摸屏", // 348
+    "满刻度", // 349
+    "ARS display", // 350
+    "打开 + 莫尔斯", // 351
+    "下载 EiBi 时间表", // 352
+    "下载中", // 353
+    "下载失败", // 354
+    "PI 静噪", // 355
+    "EON TA 切换", // 356
+    "固定" // 357
+  },
+
+  { "Norsk", // Norwegian
+    "Rotasjonsretning endret", // 1
+    "Vennligst slipp knappen", // 2
+    "Skjermen ble snudd", // 3
+    "Kalibrer analog meter", // 4
+    "USB modus", // 5
+    "Encoder satt til optisk", // 6
+    "Encoder satt til standard", // 7
+    "FM/AM Radio", // 8
+    "Tuner: !Ingen!", // 9
+    "Lydstyrke", // 10
+    "Omformer", // 11
+    "Lav båndgrense", // 12
+    "Høy båndgrense", // 13
+    "FM RF-nivåforskyvning", // 14
+    "Stereo terskel", // 15
+    "Høyeste grense", // 16
+    "Høyeste grense", // 17
+    "Laveste grense", // 18
+    "Kontrast", // 19
+    "Sett lyd", // 20
+    "Omformeroffset", // 21
+    "Lav båndgrense", // 22
+    "Høy båndgrense", // 23
+    "Nivåoffset", // 24
+    "Stereo separasjons\nterskel", // 25
+    "Høy grensefrekvens", // 26
+    "Høy grenseterskel", // 27
+    "Lav grenseterskel", // 28
+    "Skjermlysstyrke", // 29
+    "Av", // 30
+    "På", // 31
+    "TRYKK MODE FOR Å LAGRE OG AVSLUTTE", // 32
+    "TRYKK BAND FOR Å LUKKE", // 33
+    "SKANNER...", // 34
+    "Tuner ikke oppdaget", // 35
+    "AM-antenneforsterkning", // 36
+    "FM AGC", // 37
+    "Vis RDS-feil", // 38
+    "Språk", // 39
+    "Velg språk", // 40
+    "PI-låst CT-synk", // 41
+    "Feil! Ingen RDS-signal", // 42
+    "Softmute FM", // 43
+    "Softmute AM", // 44
+    "Lydsignaler", // 45
+    "Region", // 46
+    "Europa", // 47
+    "USA", // 48
+    "Vis understrek i RDS", // 49
+    "Kun PS", // 50
+    "Wi-Fi aktiv", // 51
+    "Sett opp Wi-Fi", // 52
+    "Koblet til: ", // 53
+    "for å sette opp Wi-Fi", // 54
+    "Prøver å koble til Wi-Fi", // 55
+    "FEILET!", // 56
+    "TILKOBLET!", // 57
+    "Stationlist klient-IP", // 58
+    "Vis SW-bånde", // 59
+    "RDS-filter", // 60
+    "Vis PI-feil", // 61
+    "Bruk squelch", // 62
+    "Modulasjonsmåler", // 63
+    "AM-støydemper", // 64
+    "FM-støydemper", // 65
+    "Standarder lastet", // 66
+    "Lydutgang", // 67
+    "Tillat tuning uten å\ndeaktivere skjermsparer", // 68
+    "Inverter skjermfarger", // 69
+    "Om programvaren", // 70
+    "Hovedkode:", // 71
+    "Bidragsytere:", // 72
+    "Ukjent", // 73
+    "Skjermspareralternativer", // 74
+    "Auto avslåing", // 75
+    "Skjerm av", // 76
+    "Tema", // 77
+    "Skin", // 78
+    "Oppdaget applikasjoner", // 79
+    "Min.", // 80
+    "Dynamisk SPI-hastighet", // 81
+    "Skannefølsomhet", // 82
+    "INGEN", // 83
+    "Programvareversjon", // 84
+    "Frekvensskrifttype", // 85
+    "Auto", // 86
+    "Ingen AF", // 87
+    "Ingen EON", // 88
+    "Ingen RT+", // 89
+    "FM standard\ntrinnstørrelse", // 90
+    "Skjermsparer", // 91
+    "Sek.", // 92
+    "Klokkemodus", // 93
+    "1% lysstyrke", // 94
+    "25% lysstyrke", // 95
+    "50% lysstyrke", // 96
+    "AM RF-nivå offset", // 97
+    "Signalmeterenhet", // 98
+    "Bruk AF", // 99
+    "Velg FM-bånd", // 100
+    "Velg AM-bånd", // 101
+    "LW", // 102
+    "MW", // 103
+    "SW", // 104
+    "FM", // 105
+    "OIRT", // 106
+    "Stopp skjermvekking ved tuning", // 107
+    "Modellvelger", // 108
+    "Base", // 109
+    "Bærbar", // 110
+    "Bærbar touch", // 111
+    "Tittel", // 112
+    "Album", // 113
+    "Spor", // 114
+    "Artist", // 115
+    "Komposisjon", // 116
+    "Bevegelse", // 117
+    "Dirigent", // 118
+    "Komponist", // 119
+    "Band", // 120
+    "Kommentar", // 121
+    "Sjanger", // 122
+    "Nyheter", // 123
+    "Lokale nyheter", // 124
+    "Aksjemarked", // 125
+    "Sport", // 126
+    "Lotteri", // 127
+    "Horoskop", // 128
+    "Daglig avledning", // 129
+    "Helse", // 130
+    "Begivenhet", // 131
+    "Scene", // 132
+    "Kino", // 133
+    "TV", // 134
+    "Dato/tid", // 135
+    "Vær", // 136
+    "Trafikk", // 137
+    "Alarm", // 138
+    "Annonse", // 139
+    "Nettsted", // 140
+    "Annet", // 141
+    "Kort PS", // 142
+    "Lang PS", // 143
+    "Nå", // 144
+    "Neste", // 145
+    "Del", // 146
+    "Vert", // 147
+    "Redaktør", // 148
+    "Frekvens", // 149
+    "Hjemmeside", // 150
+    "Underkanal", // 151
+    "Hotline", // 152
+    "Studio telefon", // 153
+    "Telefon", // 154
+    "SMS studio", // 155
+    "SMS", // 156
+    "E-post hotline", // 157
+    "E-post studio", // 158
+    "E-post", // 159
+    "Chat", // 160
+    "Chattesenter", // 161
+    "Stem spørsmål", // 162
+    "Stemmesenter", // 163
+    "Sted", // 164
+    "Avtale", // 165
+    "Identifikator", // 166
+    "Kjøp", // 167
+    "Få data", // 168
+    "LW/MW standard\ntrinnstørrelse", // 169
+    "Tangerine", // 170
+    "Ocean", // 171
+    "Indigo", // 172
+    "Batterialternativer", // 173
+    "Vis spenning", // 174
+    "Vis prosent", // 175
+    "Vis rå RT", // 176
+    "Hovedinnstillinger", // 177
+    "Lydinnstillinger", // 178
+    "Skjerminnstillinger", // 179
+    "RDS innstillinger", // 180
+    "FM innstillinger", // 181
+    "AM innstillinger", // 182
+    "Tilkobling og klokke", // 183
+    "TRYKK MODE FOR Å RETURNERE", // 184
+    "CoChannel-detektor", // 185
+    "CoChannel-detektor\nfølsomhet", // 186
+    "CoChannel-detektor\nterskel", // 187
+    "CoChannel-detektor\nteller", // 188
+    "HOVED", // 189
+    "LYD", // 190
+    "SKJERM", // 191
+    "RDS", // 192
+    "FM", // 193
+    "AM", // 194
+    "TILKOBLE", // 195
+    "DX MODUS", // 196
+    "AUTO MEM", // 197
+    "AM AGC", // 198
+    "FM deemphasis", // 199
+    "Lite", // 200
+    "Mye", // 201
+    "Alt", // 202
+    "Rask PS", // 203
+    "Standard", // 204
+    "Demp skjerm under\nXDRGTK-tilkobling", // 205
+    "FMSI stereo forbedring", // 206
+    "Funksjon kun tilgjengelig\npå TEF6687/6689!", // 207
+    "Funksjon ikke tilgjengelig\npå valgt skin!", // 208
+    "Start skanning av\nminnekanaler", // 209
+    "Stopp skanning av\nminnekanaler", // 210
+    "Ventetid", // 211
+    "Start DX-skanning", // 212
+    "FM DX-alternativer", // 213
+    "Avbryt! Startkanalen er\nmerket som hoppet over", // 214
+    "Auto-sorter AF", // 215
+    "Minnekanaler", // 216
+    "Ekskluder", // 217
+    "Kun", // 218
+    "Auto-avbryt skanning", // 219
+    "Korriger PI", // 220
+    "Signal", // 221
+    "Demp lyd under\nskanning", // 222
+    "AIR", // 223
+    "Hold BAND-knappen i 5 sek", // 224
+    "Slå av", // 225
+    "Slå av skjerm", // 226
+    "Deaktivert", // 227
+    "Ingen", // 228
+    "Nyheter", // 229
+    "Aktualiteter", // 230
+    "Informasjon", // 231
+    "Sport", // 232
+    "Utdanning", // 233
+    "Drama", // 234
+    "Kultur", // 235
+    "Vitenskap", // 236
+    "Underholdning", // 237
+    "Popmusikk", // 238
+    "Rockmusikk", // 239
+    "Lett musikk", // 240
+    "Lett klassisk", // 241
+    "Klassisk musikk", // 242
+    "Annen musikk", // 243
+    "Værmelding", // 244
+    "Økonomi", // 245
+    "Barneprogrammer", // 246
+    "Sosiale spørsmål", // 247
+    "Religion", // 248
+    "Ring inn", // 249
+    "Reise", // 250
+    "Fritid", // 251
+    "Jazz", // 252
+    "Countrymusikk", // 253
+    "Nasjonal musikk", // 254
+    "Gammelpop", // 255
+    "Folkemusikk", // 256
+    "Dokumentar", // 257
+    "Alarmtest", // 258
+    "ALARM!", // 259
+    "Innledende", // 260
+    "Alltid", // 261
+    "Vis klokke", // 262
+    "Vis lang PS", // 263
+    "Startfrekvens", // 264
+    "Stoppfrekvens", // 265
+    "Start minnekanal", // 266
+    "Stopp minnekanal", // 267
+    "Lagre kun med RDS", // 268
+    "Start auto-minne", // 269
+    "Auto-minne", // 270
+    "Stationlist-ID", // 271
+    "Funnet", // 272
+    "Avbrutt! Ingen minnekanaler", // 273
+    "Avbrutt! Bruker trykket knapp", // 274
+    "Skanning fullført uten feil", // 275
+    "Slett minnekanaler", // 276
+    "ryddet", // 277
+    "Forhindre doble PI-er", // 278
+    "Spekter", // 279
+    "Fullt", // 280
+    "Ventetid kun\nved signal", // 281
+    "Trykk på uthevet hjørne", // 282
+    "Kalibrer berøringsskjerm", // 283
+    "Hold BW-knappen for å\nstoppe DX-skanning", // 284
+    "Velg båndbredde", // 285
+    "Din loggbok", // 286
+    "Last ned loggbok", // 287
+    "Loggbok er tom", // 288
+    "Gå til bunn", // 289
+    "Oppføring lagt til i loggen", // 290
+    "Feil ved lagring i loggen", // 291
+    "Tøm loggbok", // 292
+    "Loggbok tømt", // 293
+    "Tømming mislyktes", // 294
+    "Kan ikke lagre!\nLoggbok er full!", // 295
+    "Autologger", // 296
+    "Auto sommertid med NTP", // 297
+    "Angi NTP-tidsforskyvning", // 298
+    "Loggbok har over 130 oppføringer.\nLast ned CSV for behandling.", // 299
+    "Canada", // 300
+    "Koble denne enheten til et WiFi-nettverk for å aktivere fjernfunksjoner.", // 301
+    "Konfigurer WiFi", // 302
+    "Skjult nettverk", // 303
+    "WiFi-nettverksnavn", // 304
+    "Skriv inn SSID eller velg et nettverk ovenfor", // 305
+    "Passord", // 306
+    "Skriv inn passord", // 307
+    "Lagre og koble til", // 308
+    "Skann på nytt", // 309
+    "Kobler til", // 310
+    "Koblet til", // 311
+    "Du kan nå lukke denne siden.", // 312
+    "Kunne ikke koble til", // 313
+    "Klikk her for å prøve igjen", // 314
+    "Alternativer", // 315
+    "Velg WiFi", // 316
+    "Ingen nettverk funnet. Oppdater for å skanne på nytt.", // 317
+    "Legitimasjon lagret", // 318
+    "Sett XDRGTK-passord (maks. 8 tegn)", // 319
+    "Sett rabbitears.info bruker-ID", // 320
+    "Sett rabbitears.info passord", // 321
+    "ID", // 322
+    "DHCP", // 323
+    "IP address", // 324
+    "Subnet mask", // 325
+    "Gateway", // 326
+    "Direkte innstilling", // 327
+    "Battery almost empty", // 328
+    "PRESS ANY BUTTON TO CLOSE", // 329
+    "Innstillinger for inndata", // 330
+    "Frekvenstastatur", // 331
+    "INNDATA", // 332
+    "MODE: TILBAKE", // 333
+    "Enhetsinnstillinger", // 334
+    "ENHET", // 335
+    "Skjerminnstillinger", // 336
+    "SKJERM", // 337
+    "Snu dreieretning", // 338
+    "Optisk enkoder", // 339
+    "Roter skjermen 180°", // 340
+    "Inverter farger", // 341
+    "Analogt måleinstrument", // 342
+    "Fabrikkinnstillinger", // 343
+    "Nei", // 344
+    "Ja", // 345
+    "Starte kalibrering?", // 346
+    "Slette innstillinger\nog lagrede stasjoner?", // 347
+    "Slipp alle\nkontroller", // 348
+    "Fullt utslag", // 349
+    "ARS display", // 350
+    "På + morse", // 351
+    "Last ned EiBi-sendeplan", // 352
+    "Laster ned", // 353
+    "Nedlasting mislyktes", // 354
+    "PI squelch", // 355
+    "EON TA-bytte", // 356
+    "Fast" // 357
+  },
+
+  { "Español", // Spanish
+    "Dirección rotativa\ncambiada", // 1
+    "Suelte el botón", // 2
+    "Pantalla girada", // 3
+    "Calibrar medidor\nanalógico", // 4
+    "Modo USB", // 5
+    "Codificador configurado\ncomo óptico", // 6
+    "Codificador estándar", // 7 (Simplified)
+    "Receptor FM/AM", // 8
+    "Sintonizador: ¡Ninguno!", // 9
+    "Volumen", // 10
+    "Convertidor", // 11
+    "Banda baja", // 12
+    "Banda alta", // 13
+    "Desplazamiento\nRF FM", // 14
+    "Umbral estéreo", // 15
+    "Frecuencia de\ncorte alto", // 16
+    "Umbral de corte alto", // 17
+    "Umbral de nivel bajo", // 18
+    "Brillo", // 19
+    "Ajustar volumen", // 20
+    "Desplazamiento\ndel convertidor", // 21
+    "Límite inferior de banda", // 22
+    "Límite superior de banda", // 23
+    "Desplazamiento de nivel", // 24
+    "Umbral separación\nestéreo", // 25
+    "Frecuencia de\ncorte alto", // 26
+    "Umbral de corte alto", // 27
+    "Umbral de nivel bajo", // 28
+    "Brillo de pantalla", // 29
+    "Apagado", // 30
+    "Encendido", // 31
+    "PRESIONE MODO PARA GUARDAR Y SALIR", // 32
+    "PRESIONE BANDA PARA CERRAR", // 33
+    "ESCANEANDO...", // 34
+    "Sintonizador no detectado", // 35
+    "Ganancia antena AM", // 36
+    "AGC FM", // 37
+    "Mostrar errores RDS", // 38
+    "Idioma", // 39
+    "Elegir idioma", // 40
+    "Sincronización PI-CT", // 41
+    "¡Error! Sin señal RDS", // 42
+    "Silencio FM", // 43
+    "Silencio AM", // 44
+    "Señales acústicas", // 45
+    "Región", // 46
+    "Europa", // 47
+    "Estados Unidos", // 48
+    "Mostrar guion\nbajo en RDS", // 49
+    "Solo PS", // 50
+    "Wi-Fi activado", // 51
+    "Configurar Wi-Fi", // 52
+    "Conectar a: ", // 53
+    "para configurar Wi-Fi", // 54
+    "Conectando a Wi-Fi...", // 55
+    "¡FALLÓ!", // 56
+    "¡CONECTADO!", // 57
+    "IP cliente\nStationlist", // 58 (Removed line break)
+    "Mostrar longitud\nde onda SW", // 59
+    "Filtro RDS", // 60
+    "Mostrar errores PI", // 61
+    "Usar squelch", // 62
+    "Medidor de modulación", // 63
+    "Supresor de\nruido AM", // 64
+    "Supresor de\nruido FM", // 65
+    "Valores predeterminados\ncargados", // 66
+    "Salida de audio", // 67
+    "Sintonizar sin\ndesactivar protector", // 68 (Matched line break)
+    "Invertir colores\nde pantalla", // 69
+    "Acerca del software", // 70
+    "Código principal:", // 71
+    "Colaboradores:", // 72
+    "Desconocido", // 73
+    "Opciones\nde protector", // 74
+    "Apagado automático", // 75
+    "Pantalla apagada", // 76
+    "Tema", // 77
+    "Skin", // 78
+    "Aplicaciones detectadas", // 79
+    "Mín.", // 80
+    "Velocidad SPI\ndinámica", // 81
+    "Sensibilidad\nde escaneo", // 82
+    "NINGUNO", // 83
+    "Versión del software", // 84
+    "Fuente de frecuencia", // 85
+    "Automático", // 86
+    "AF no disponible", // 87
+    "EON no disponible", // 88
+    "RT+ no disponible", // 89
+    "Paso predeterminado\nFM", // 90
+    "Protector\nde pantalla", // 91
+    "Seg.", // 92
+    "Modo reloj", // 93
+    "Brillo al 1%", // 94
+    "Brillo al 25%", // 95
+    "Brillo al 50%", // 96
+    "Desplazamiento\nRF AM", // 97
+    "Unidad de medidor", // 98
+    "Usar AF", // 99
+    "Seleccionar\nbanda FM", // 100
+    "Seleccionar\nbanda AM", // 101
+    "LW", // 102
+    "AM", // 103
+    "SW", // 104
+    "FM", // 105
+    "OIRT", // 106
+    "No reactivar pantalla\nal sintonizar", // 107
+    "Selector de modelo", // 108
+    "Base", // 109
+    "Portátil", // 110
+    "Portátil táctil", // 111
+    "Título", // 112
+    "Álbum", // 113
+    "Pista", // 114
+    "Artista", // 115
+    "Composición", // 116
+    "Movimiento", // 117
+    "Director", // 118
+    "Compositor", // 119
+    "Banda", // 120
+    "Comentario", // 121
+    "Género", // 122
+    "Noticias", // 123
+    "Noticias locales", // 124
+    "Mercado bursátil", // 125
+    "Deportes", // 126
+    "Lotería", // 127
+    "Horóscopo", // 128
+    "Entretenimiento diario", // 129
+    "Salud", // 130
+    "Evento", // 131
+    "Escena", // 132
+    "Cine", // 133
+    "TV", // 134
+    "Fecha/hora", // 135
+    "Clima", // 136
+    "Tráfico", // 137
+    "Alarma", // 138
+    "Publicidad", // 139
+    "Sitio web", // 140
+    "Otro", // 141
+    "PS corto", // 142
+    "PS largo", // 143
+    "Ahora", // 144
+    "Siguiente", // 145
+    "Parte", // 146
+    "Presentador", // 147
+    "Editor", // 148
+    "Frecuencia", // 149
+    "Página principal", // 150
+    "Subcanal", // 151
+    "Línea directa", // 152
+    "Teléfono de estudio", // 153
+    "Teléfono", // 154
+    "SMS de estudio", // 155
+    "SMS", // 156
+    "Correo de línea directa", // 157
+    "Correo de estudio", // 158
+    "Correo electrónico", // 159
+    "Chat", // 160
+    "Centro de chat", // 161
+    "Pregunta de votación", // 162
+    "Centro de votación", // 163
+    "Lugar", // 164
+    "Cita", // 165
+    "Identificador", // 166
+    "Compra", // 167
+    "Obtener datos", // 168
+    "Paso\npredeterminado LW/MW", // 169
+    "Mandarina", // 170
+    "Océano", // 171
+    "Índigo", // 172
+    "Opciones de batería", // 173
+    "Mostrar voltaje", // 174
+    "Mostrar porcentaje", // 175
+    "Mostrar RT bruto", // 176
+    "Ajustes principales", // 177
+    "Ajustes de audio", // 178
+    "Ajustes de pantalla", // 179
+    "Ajustes RDS", // 180
+    "Ajustes FM", // 181
+    "Ajustes AM", // 182
+    "Conectividad y reloj", // 183
+    "PRESIONE MODO PARA VOLVER", // 184
+    "Detector Co-Canal", // 185
+    "Sensibilidad\nCo-Canal", // 186
+    "Umbral Co-Canal", // 187
+    "Contador Co-Canal", // 188
+    "PRINCIPAL", // 189
+    "AUDIO", // 190
+    "PANTALLA", // 191
+    "RDS", // 192
+    "FM", // 193
+    "AM", // 194
+    "CONECTAR", // 195
+    "MODO DX", // 196
+    "MEM AUTOMÁTICA", // 197
+    "AGC AM", // 198
+    "Deénfasis FM", // 199
+    "Pequeño", // 200
+    "Grande", // 201
+    "Todo", // 202
+    "PS rápido", // 203
+    "Predeterminado", // 204
+    "Silenciar pantalla\nen conexión XDRGTK", // 205
+    "Mejora estéreo FMSI", // 206
+    "¡Función solo para\nTEF6687/6689!", // 207
+    "¡Función no disponible\nen skin seleccionada!", // 208
+    "Iniciar escaneo\nde memorias", // 209
+    "Detener escaneo\nde memorias", // 210
+    "Tiempo de espera", // 211
+    "Iniciar escaneo DX", // 212
+    "Opciones FM DX", // 213
+    "¡Abortar! Canal inicial\nmarcado como omitido", // 214
+    "Ordenar AF automático", // 215
+    "Canales guardados", // 216
+    "Excluir", // 217
+    "Solo", // 218
+    "Cancelaciòn automàtica", // 219
+    "PI correcto", // 220
+    "Señal", // 221
+    "Silenciar audio\ndurante escaneo", // 222
+    "AIR", // 223
+    "Mantener BANDA 5 seg.", // 224
+    "Apagar", // 225
+    "Apagar pantalla", // 226
+    "Desactivado", // 227
+    "Ninguno", // 228
+    "Noticias", // 229
+    "Magazine", // 230
+    "Información", // 231
+    "Deportes", // 232
+    "Educación", // 233
+    "Drama", // 234
+    "Cultura", // 235
+    "Ciencia", // 236
+    "Variedades", // 237
+    "Música pop", // 238
+    "Música rock", // 239
+    "Música ligera", // 240
+    "Clásica ligera", // 241
+    "Clásica seria", // 242
+    "Otros géneros", // 243
+    "Meteorología", // 244
+    "Finanzas", // 245
+    "Infantiles", // 246
+    "Sociedad", // 247
+    "Religión", // 248
+    "Llamadas en vivo", // 249
+    "Viajes", // 250
+    "Ocio", // 251
+    "Jazz", // 252
+    "Country", // 253
+    "Música nacional", // 254
+    "Música de Ayer", // 255
+    "Folclórica", // 256
+    "Documental", // 257
+    "Prueba de alarma", // 258
+    "¡ALARMA!", // 259
+    "Inicial", // 260
+    "Siempre", // 261
+    "Mostrar reloj", // 262
+    "Mostrar PS largo", // 263
+    "Frecuencia inicial", // 264
+    "Frecuencia final", // 265
+    "Canal inicial", // 266
+    "Canal final", // 267
+    "Guardar solo\ncon RDS", // 268
+    "Iniciar memoria\nautomática", // 269
+    "Memoria automática", // 270
+    "ID Stationlist", // 271
+    "Encontrado", // 272
+    "¡Error! Sin memorias", // 273
+    "¡Cancelado! Usuario\ndetuvo", // 274
+    "Escaneo exitoso", // 275
+    "Borrar memorias", // 276
+    "borrado", // 277
+    "Evitar PI duplicado", // 278
+    "Rango", // 279
+    "Completo", // 280
+    "Esperar solo\ncon señal", // 281
+    "Toque la esquina\nresaltada", // 282
+    "Calibrar pantalla\ntáctil", // 283
+    "Mantenga BW para\ndetener DX", // 284
+    "Seleccionar ancho\nde banda", // 285
+    "Libro de registro", // 286
+    "Descargar registro", // 287
+    "Registro vacío", // 288
+    "Ir al final", // 289
+    "Entrada añadida", // 290
+    "Error al añadir", // 291
+    "Borrar registro", // 292
+    "Registro borrado", // 293
+    "Error al borrar", // 294
+    "¡Registro lleno!\nNo se puede añadir", // 295
+    "Autoregistro", // 296
+    "DST automático (NTP)", // 297
+    "Ajustar\ndesplazamiento NTP", // 298
+    "El registro tiene +130 entradas.\nDescargue el CSV.", // 299
+    "Canadá", // 300
+    "Conecte este dispositivo a una red WiFi para habilitar las funciones remotas.", // 301
+    "Configurar WiFi", 

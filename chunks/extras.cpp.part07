@@ -1,0 +1,1083 @@
+0, 8000};
+  return ms[x_dxhShow % 3];
+}
+
+static void dxhClear() {
+  dxhN = 0;
+  dxhOnTop = false;
+  dxhNrTop = dxhNrNew = false;
+  dxhSeenPI = 0;
+  dxhAnnPending = false;
+  dxhSave();
+}
+
+static uint32_t dxhNow() {
+  return clockValid() ? (uint32_t)rtc.getEpoch() : 0;
+}
+
+static String dxhFreq(uint16_t f) {
+  String s = String(f / 100) + "." + String((f % 100) / 10);
+  if (f % 10) s += String(f % 10);
+  return s;
+}
+
+static String dxhPS(const DxhEnt &e) {
+  if (e.pi == 0 && !e.ps[0]) return TR("без RDS", "no RDS");   // 1.5.1
+  char b[9];
+  memcpy(b, e.ps, 8);
+  b[8] = 0;
+  String s(b);
+  s.trim();
+  return s.length() ? s : String("--------");
+}
+
+static String dxhHex(uint16_t v) {
+  if (v == 0) return "----";                 // 1.5.1: a station without RDS
+  char b[5];
+  snprintf(b, sizeof(b), "%04X", v);
+  return String(b);
+}
+
+// "16:35" today, "03.11" before, "--:--" when the clock was not set
+static String dxhWhen(uint32_t t, bool full) {
+  if (t < 1700000000UL) return "--:--";
+  time_t lt = (time_t)t + localOffset((time_t)t);
+  struct tm a;
+  localtime_r(&lt, &a);
+  String hm = two(a.tm_hour) + ":" + two(a.tm_min);
+  String dm = two(a.tm_mday) + "." + two(a.tm_mon + 1);
+  if (full) return dm + " " + hm;
+  if (clockValid()) {
+    time_t nt = rtc.getEpoch();
+    nt += localOffset(nt);
+    struct tm b;
+    localtime_r(&nt, &b);
+    if (a.tm_yday == b.tm_yday && a.tm_year == b.tm_year) return hm;
+  }
+  return dm;
+}
+
+static String dxhTimes(byte n) {
+  if (!RU()) return String(n) + (n == 1 ? " time" : " times");
+  byte d = n % 10, dd = n % 100;
+  return String(n) + ((d >= 2 && d <= 4 && (dd < 12 || dd > 14)) ? " раза" : " раз");
+}
+
+static String dxhCountText() {
+  if (!dxhLoaded) dxhLoad();
+  if (!x_dxhOn) return txtOff();             // 1.5: switched off in its settings
+  if (!dxhN) return TR("пусто", "empty");
+  return String(dxhN) + TR(" станц.", " stations");
+}
+
+static void dxhAnnounce() {
+  dxhAnnPending = false;
+  if (x_dxhBeep && !screenmute) EdgeBeeper();   // 1.5: tone, also with the big clock or the DX scanner
+  if (!dxhNotify || !onRadioScreen() || spectrumActive || bigClockActive || qmActive || monActive || noticeUntil) return;
+  const DxhEnt &e = dxh[0];
+  if (e.pi == 0) showNotice(TR("НОВАЯ СТАНЦИЯ!", "NEW STATION!"), dxhFreq(e.freq) + "  " + TR("без RDS  ", "no RDS  ") + String(msLevelUnits(e.best * 10)) + " " + unitString[unit], dxhShowMs());   // 1.5.1
+  else showNotice(TR("НОВАЯ СТАНЦИЯ!", "NEW STATION!"), dxhFreq(e.freq) + "  " + dxhPS(e) + "  PI " + dxhHex(e.pi), dxhShowMs());
+}
+
+static byte dxhNoRdsSec() {
+  static const byte sec[4] = {0, 5, 10, 20};
+  return sec[x_dxhNoRds % 4];
+}
+
+// find the entry (PI 0 = a station without RDS) or add it, and move it on top;
+// true = it was not in the journal
+static bool dxhTakeTop(uint16_t pi, uint16_t f) {
+  int k = -1;
+  for (byte i = 0; i < dxhN; i++) {
+    if (dxh[i].pi == pi && dxh[i].freq == f) {
+      k = i;
+      break;
+    }
+  }
+  bool isNew = (k < 0);
+  DxhEnt e;
+  if (isNew) {
+    memset(&e, 0, sizeof(e));
+    e.pi = pi;
+    e.freq = f;
+    e.first = dxhNow();
+    if (dxhN < DXH_N) dxhN++;
+    k = dxhN - 1;                            // full: the one heard longest ago drops out
+  } else {
+    e = dxh[k];
+  }
+  for (int i = k; i > 0; i--) dxh[i] = dxh[i - 1];
+  if (e.hits < 255) e.hits++;
+  dxh[0] = e;
+  dxhSaveSoon(isNew ? 10000UL : 60000UL);
+  return isNew;
+}
+
+static void dxhBestLevel(DxhEnt &e, int lev) {
+  e.last = dxhNow();
+  if (lev > e.best) {
+    e.best = lev;
+    dxhSaveSoon(300000UL);
+  }
+}
+
+// 1.5.1: stations without RDS. The tuner sees a station (the test of its own
+// seek: little ultrasonic noise and multipath, centred) and no PI came since
+// the frequency was tuned for 5 / 10 / 20 s - on the DX scanner a little less
+// than it stays there. If RDS comes after all in the same visit, the entry
+// "без RDS" made just now is replaced by the station with its PI.
+static void dxhNoRdsStep(unsigned long now, uint16_t f, int lev) {
+  if (!x_dxhNoRds || dxhHadPI) return;
+  static const byte minLev[4] = {0, 10, 20, 30};
+  bool station = (USN < fmscansens * 30) && (WAM < 230) && (OStatus < 80) && (OStatus > -80) && lev >= minLev[x_dxhMin % 4];
+  if (!station) {
+    dxhNrSince = 0;
+    return;
+  }
+  if (!dxhNrSince) dxhNrSince = now;
+  if (dxhNrTop) {                            // logged: keep the time and the best level
+    dxhBestLevel(dxh[0], lev);
+    return;
+  }
+  unsigned long wait = dxhNoRdsSec() * 1000UL;
+  if (scandxmode) {                          // the scanner stays scanhold seconds (0 = 0.5 s)
+    unsigned long dwell = scanhold ? scanhold * 1000UL : 500UL;
+    wait = min(wait, dwell > 2200 ? dwell - 700 : 1500UL);
+  }
+  if (now - dxhTunedT < wait || now - dxhNrSince < min(wait, 2000UL)) return;
+  dxhNrNew = dxhTakeTop(0, f);
+  dxhNrTop = true;
+  dxhBestLevel(dxh[0], lev);
+  if (dxhNrNew) dxhAnnounce();
+}
+
+// DX in the FM spectrum: save what is actually tuned, regardless of the
+// automatic level/no-RDS/RDS-hold thresholds. A missing PI is stored as 0.
+static void dxhManualSave() {
+  if (!spectrumActive || spAM || band != BAND_FM || spFreqEntry) {
+    if (spectrumActive) spShowNotice(TR("DX: только FM", "DX: FM only"));
+    return;
+  }
+  spStopSweep();
+  uint16_t f = spListenFreq;
+  if (!frequencyValidForBand(BAND_FM, f)) {
+    spShowNotice(TR("DX: нет частоты", "DX: invalid freq"));
+    return;
+  }
+  if (!dxhLoaded) dxhLoad();
+  uint16_t pi = (radio.rds.hasRDS && radio.rds.correctPI) ? radio.rds.correctPI : 0;
+  bool isNew = dxhTakeTop(pi, f);
+  DxhEnt &e = dxh[0];
+  e.pty = pi && radio.rds.stationTypeCode < 32 ? radio.rds.stationTypeCode : 0;
+  if (pi) {
+    String ps = radio.rds.stationName;
+    ps.trim();
+    if (ps.length()) {
+      char name[9];
+      extrasCellNameStore(ps, name);
+      memcpy(e.ps, name, 8);
+    }
+  }
+  int lev = constrain(SStatus / 10, 0, 255);
+  dxhBestLevel(e, lev);
+  bool saved = dxhSave();
+
+  unsigned long now = millis();
+  dxhTunedF = f;
+  dxhTunedT = now;
+  dxhSeenPI = pi;
+  dxhSeenF = f;
+  dxhSeenT = now;
+  dxhOnTop = pi != 0;
+  dxhNrTop = pi == 0;
+  dxhNrNew = isNew;
+  dxhHadPI = pi != 0;
+  dxhNrSince = pi ? 0 : now;
+  dxhAnnPending = false;
+  if (!saved) spShowNotice(TR("DX: ошибка записи", "DX: save error"));
+  else spShowNotice(String(isNew ? "DX + " : "DX = ") + dxhFreq(f));
+}
+
+// every 0.5 s from extrasLoop()
+static void dxhStep(unsigned long now) {
+  if (now - dxhChkT < 500) return;
+  dxhChkT = now;
+  if (!dxhLoaded) dxhLoad();
+  if (dxhSaveAt && (long)(now - dxhSaveAt) >= 0) dxhSave();
+  if (menu && !bigClockActive && !monActive) return;   // settings / quick menu: wait (the station stays)
+  if (!x_dxhOn || (scandxmode && x_dxhScan) || band != BAND_FM || spectrumActive || seek) {   // 1.5: off / not on the scanner
+    dxhSeenPI = 0;
+    dxhOnTop = false;
+    dxhAnnPending = false;
+    dxhTunedF = 0;
+    dxhNrTop = dxhNrNew = false;
+    return;
+  }
+  uint16_t f = frequency;
+  if (f != dxhTunedF) {                      // a new visit of a frequency
+    dxhTunedF = f;
+    dxhTunedT = now;
+    dxhNrSince = 0;
+    dxhHadPI = false;
+    dxhNrTop = dxhNrNew = false;
+  }
+  int lev = SStatus / 10;
+  if (lev < 0) lev = 0;
+  if (lev > 255) lev = 255;
+  uint16_t pi = radio.rds.correctPI;
+  if (!radio.rds.hasRDS || pi == 0) {
+    dxhSeenPI = 0;
+    dxhOnTop = false;
+    dxhAnnPending = false;
+    dxhNoRdsStep(now, f, lev);               // 1.5.1
+    return;
+  }
+  dxhHadPI = true;
+  if (pi != dxhSeenPI || f != dxhSeenF) {    // a new PI or frequency: it has to hold for 2 s first
+    dxhSeenPI = pi;
+    dxhSeenF = f;
+    dxhSeenT = now;
+    dxhOnTop = false;
+    dxhAnnPending = false;
+    return;
+  }
+  if (now - dxhSeenT < (scandxmode ? 1000UL : dxhHoldMs())) return;   // the DX scanner stays only a few seconds
+  static const byte minLev[4] = {0, 10, 20, 30};
+  if (!dxhOnTop && lev < minLev[x_dxhMin % 4]) return;   // 1.5: too weak to be logged
+
+  if (!dxhOnTop) {                           // the station is steady: find it or add it, move it on top
+    if (dxhNrTop && dxhN && dxh[0].pi == 0 && dxh[0].freq == f) {   // 1.5.1: RDS came after all
+      if (dxhNrNew) {                        // "без RDS" made on this visit: it is this station
+        for (byte i = 0; i + 1 < dxhN; i++) dxh[i] = dxh[i + 1];
+        dxhN--;
+      } else if (dxh[0].hits > 1) {
+        dxh[0].hits--;                       // an older entry: this visit does not count for it
+      }
+    }
+    dxhNrTop = dxhNrNew = false;
+    bool isNew = dxhTakeTop(pi, f);
+    dxhOnTop = true;
+    dxhAnnPending = isNew;
+  }
+
+  DxhEnt &e = dxh[0];
+  e.pty = radio.rds.stationTypeCode;
+  dxhBestLevel(e, lev);
+  String s = radio.rds.stationName;
+  s.trim();
+  if (s.length()) {
+    char ps[9];
+    extrasCellNameStore(s, ps);
+    if (memcmp(e.ps, ps, 8) != 0) {
+      memcpy(e.ps, ps, 8);
+      dxhSaveSoon(60000UL);
+    }
+  }
+  if (dxhAnnPending && (e.ps[0] || now - dxhSeenT > 8000)) dxhAnnounce();   // with the PS name when it came
+}
+
+static bool dxhBefore(byte a, byte b) {
+  if (dxhSort == 1) return dxh[a].freq < dxh[b].freq;
+  return dxh[a].best > dxh[b].best;
+}
+
+static void dxhOrder() {
+  for (byte i = 0; i < dxhN; i++) dxhOrd[i] = i;
+  if (dxhSort == 0) return;
+  for (byte i = 1; i < dxhN; i++) {          // insertion sort, stable
+    byte v = dxhOrd[i];
+    int j = i - 1;
+    while (j >= 0 && dxhBefore(v, dxhOrd[j])) {
+      dxhOrd[j + 1] = dxhOrd[j];
+      j--;
+    }
+    dxhOrd[j + 1] = v;
+  }
+}
+
+static const char *dxhSortName() {
+  switch (dxhSort) {
+    case 1: return TR("по частоте", "by frequency");
+    case 2: return TR("по сигналу", "by signal");
+    default: return TR("недавние сверху", "recent first");
+  }
+}
+
+static void dxhRow(byte r, int top, int sel, bool confirm) {
+  int idx = top + r;
+  int y = DXH_Y0 + r * DXH_H;
+  uiPanelRows(tft, 3, 28, 314, 210, ui_pTop, ui_pMid, ui_pBot, y - 1, y + DXH_H - 1);
+  tft.drawFastVLine(3, y - 1, DXH_H, ui_border);
+  tft.drawFastVLine(316, y - 1, DXH_H, ui_border);
+  if (idx >= dxhN + 4) return;
+  bool on = (idx == sel);
+  if (on) uiSelector(tft, 8, y);
+  uint16_t bg = on ? ui_sMid : ui_pMid;
+  if (idx < dxhN) {
+    const DxhEnt &e = dxh[dxhOrd[idx]];
+    bool here = (band == BAND_FM && frequency == e.freq && radio.rds.correctPI == e.pi);
+    tftPrint(ARIGHT, dxhFreq(e.freq), 56, y + 1, here ? FreqColor : ActiveColor, bg, 16);
+    tftPrint(ALEFT, dxhPS(e), 62, y + 1, e.pi ? RDSColor : SecondaryColor, bg, 16);
+    tftPrint(ALEFT, dxhHex(e.pi), 168, y + 1, SecondaryColor, bg, 16);
+    tftPrint(ARIGHT, String(msLevelUnits(e.best * 10)) + unitString[unit], 258, y + 1, PrimaryColor, bg, 16);
+    tftPrint(ARIGHT, dxhWhen(e.last, false), 308, y + 1, SecondaryColor, bg, 16);
+    return;
+  }
+  switch (idx - dxhN) {
+    case 0:
+      tftPrint(ALEFT, String(TR("Записывать: ", "Logging: ")) + (x_dxhOn ? txtOn() : txtOff()), 14, y + 1, x_dxhOn ? ActiveColor : SignificantColor, bg, 16);
+      break;
+    case 1:
+      tftPrint(ALEFT, String(TR("Сортировка: ", "Sorting: ")) + dxhSortName(), 14, y + 1, ActiveColor, bg, 16);
+      break;
+    case 2:
+      tftPrint(ALEFT, String(TR("Сообщать о новых: ", "New station notice: ")) + (dxhNotify ? txtOn() : txtOff()), 14, y + 1, ActiveColor, bg, 16);
+      break;
+    default:
+      if (confirm) tftPrint(ALEFT, TR("Нажмите ещё раз - журнал очистится", "Press again to clear the journal"), 14, y + 1, SignificantColor, bg, 16);
+      else tftPrint(ALEFT, TR("Очистить журнал", "Clear the journal"), 14, y + 1, ActiveColor, bg, 16);
+      break;
+  }
+}
+
+// line under the list: about the selected station
+static void dxhDetail(int sel) {
+  int y = DXH_Y0 + DXH_ROWS * DXH_H;
+  uiPanelRows(tft, 3, 28, 314, 210, ui_pTop, ui_pMid, ui_pBot, y - 1, 237);
+  tft.drawFastVLine(3, y - 1, 238 - y, ui_border);
+  tft.drawFastVLine(316, y - 1, 238 - y, ui_border);
+  tft.drawFastHLine(8, y + 1, 304, ui_border);
+  String t;
+  if (sel < dxhN) {
+    const DxhEnt &e = dxh[dxhOrd[sel]];
+    t = String(e.pi ? TR("Впервые ", "First ") : TR("Без RDS, впервые ", "No RDS, first ")) + dxhWhen(e.first, true) + ", " + TR("слышно ", "heard ") + dxhTimes(e.hits);   // 1.5.1: no RDS
+  } else if (sel == dxhN + 3) {
+    t = String(TR("Удалит все станции: ", "Removes all stations: ")) + String(dxhN);
+  } else if (sel == dxhN) {
+    t = TR("Настройки: Сканер и память, DX-охотник", "Settings: Scanner & memory, DX hunter");
+  } else {
+    t = TR("Нажмите, чтобы изменить", "Press to change");
+  }
+  tftPrint(ACENTER, t, 160, y + 5, SecondaryColor, ui_pMid, 16);
+}
+
+static void dxhDraw(int top, int sel, bool confirm) {
+  uiMenuBg(tft, 0, 0);
+  tftPrint(ALEFT, String(TR("DX-ОХОТНИК  ", "DX HUNTER  ")) + String(dxhN), 10, 6, PrimaryColor, ui_hMid, 16);
+  tftPrint(ARIGHT, TR("MODE - назад", "MODE - back"), 310, 6, ActiveColor, ui_hMid, 16);
+  for (byte r = 0; r < DXH_ROWS; r++) dxhRow(r, top, sel, confirm);
+  if (dxhN == 0) {
+    tftPrint(ACENTER, TR("Пока никого", "Nobody yet"), 160, 124, PrimaryColor, ui_pMid, 28);   // under the 4 setting rows
+    tftPrint(ACENTER, TR("Сюда сами попадают все FM-станции,", "Every FM station lands here by itself,"), 160, 156, ActiveColor, ui_pMid, 16);
+    tftPrint(ACENTER, TR("с RDS и без. Новые - с сообщением.", "with RDS or not, new ones with a notice."), 160, 174, ActiveColor, ui_pMid, 16);
+    tftPrint(ACENTER, TR("Попробуйте DX-сканер ночью!", "Try the DX scanner at night!"), 160, 192, SecondaryColor, ui_pMid, 16);
+  }
+  dxhDetail(sel);
+}
+
+// -2 back, 2 press, +1 / -1 move, 100 + r: tap on screen row r
+static int dxhInput() {
+  if (rotary != 0) {
+    int r = rotary;
+    rotary = 0;
+    return (r == -1) ? 1 : -1;
+  }
+  if (wzPressed(x_pinRot) || wzPressed(x_pinBW)) return 2;
+  if (wzPressed(x_pinMode) || wzPressed(x_pinBand)) return -2;
+  if (hardwaremodel == PORTABLE_TOUCH_ILI9341 && tft.getTouchRawZ() > 100) {
+    uint16_t x = 0, y = 0;
+    bool ok = tft.getTouch(&x, &y);
+    unsigned long t0 = millis();
+    while (tft.getTouchRawZ() > 100 && millis() - t0 < 5000) delay(10);
+    delay(30);
+    if (!ok) return 0;
+    if (y < 28) return -2;
+    if (y >= DXH_Y0 && y < DXH_Y0 + DXH_ROWS * DXH_H) return 100 + (y - DXH_Y0) / DXH_H;
+  }
+  return 0;
+}
+
+static void dxhOpen(bool fromMenu) {
+  if (!dxhLoaded) dxhLoad();
+  if (qmActive) qmClose(false);
+  if (bigClockActive) bigClockClose(false);
+  if (monActive) monClose(false);
+  spCloseQuiet();
+  wzWaitRelease();
+  menu = true;
+  menuopen = false;
+  dxhOrder();
+  int sel = 0, top = 0;
+  bool confirm = false;
+  int pick = -1;
+  dxhDraw(top, sel, confirm);
+  unsigned long last = millis();
+  while (millis() - last < 60000) {
+    int in = dxhInput();
+    if (in == 0) {
+      delay(5);
+      continue;
+    }
+    last = millis();
+    extrasClick(false);
+    if (in == -2) break;
+    int tot = dxhN + 4;
+    int oldSel = sel, oldTop = top;
+    bool oldConfirm = confirm, full = false;
+    if (in >= 100) {
+      int t = top + (in - 100);
+      if (t >= tot) continue;
+      sel = t;
+      in = 2;                                // a tap selects and presses
+    }
+    if (in == 1 || in == -1) {
+      sel = (sel + tot + in) % tot;
+      confirm = false;
+    } else if (in == 2) {
+      if (sel < dxhN) {
+        pick = dxhOrd[sel];
+        break;
+      }
+      byte a = sel - dxhN;
+      if (a == 0) {                          // 1.5: logging on / off
+        x_dxhOn = !x_dxhOn;
+        dxhSaveSettings();
+      } else if (a == 1) {
+        dxhSort = (dxhSort + 1) % 3;
+        dxhOrder();
+        dxhSaveSoon(5000);
+        full = true;
+      } else if (a == 2) {
+        dxhNotify = !dxhNotify;
+        dxhSaveSoon(5000);
+      } else if (!confirm) {
+        confirm = true;
+      } else {
+        dxhClear();
+        confirm = false;
+        sel = 0;
+        top = 0;
+        dxhDraw(top, sel, confirm);
+        continue;
+      }
+    }
+    if (sel < top) top = sel;
+    if (sel >= top + DXH_ROWS) top = sel - DXH_ROWS + 1;
+    if (full || top != oldTop) {
+      dxhDraw(top, sel, confirm);
+      continue;
+    } else {
+      dxhRow(oldSel - top, top, sel, confirm);
+      if (sel != oldSel || confirm != oldConfirm || in == 2) dxhRow(sel - top, top, sel, confirm);
+    }
+    tftPrint(ALEFT, String(TR("DX-ОХОТНИК  ", "DX HUNTER  ")) + String(dxhN), 10, 6, PrimaryColor, ui_hMid, 16);
+    dxhDetail(sel);
+  }
+  rotary = 0;
+  touch_detect = false;
+  firstTouchHandled = false;
+  if (dxhSaveAt) dxhSave();
+  bool tune = (pick >= 0 && stationValid(BAND_FM, dxh[pick].freq));
+  if (fromMenu && !tune) {                   // 1.5: back to its settings page
+    menu = true;
+    menuopen = false;
+    BuildMenu();
+    return;
+  }
+  if (fromMenu) {
+    menu = true;
+    endMenu();                               // leave the settings as MODE would
+  }
+  menu = false;
+  if (tune) {
+    tuneStation(BAND_FM, dxh[pick].freq);
+  } else {
+    leave = true;
+    BuildDisplay();
+    SelectBand();
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+//  Memory (build 22, wishes from a tester)
+//  * MEM mode: a tap on the frequency opens the keypad for a CELL NUMBER
+//    (1-99); the line above the number shows what is stored there, OK tunes
+//    it. With keys it worked already (digits + Enter); boards with a touch
+//    screen only had no way to do it (the tap toggled the band).
+//  * Main menu -> "Сканер и память" -> "Порядок в памяти": in the cells from
+//    "Первая ячейка" to "Последняя ячейка"
+//      "Сортировать по частоте" - FM (OIRT, FM) by frequency, then LW, MW,
+//         SW, one after the other from the first cell, empty cells at the end;
+//      "Убрать пустые ячейки"  - the stations move up in their order, the
+//         gaps (e.g. phantom stations deleted after an auto scan) go to the end.
+//    Both ask first. Name (PS), PI, bandwidth and mono / stereo of a cell
+//    move with it. The listened cell keeps its station.
+// ---------------------------------------------------------------------------
+static bool memCellEmpty(byte i) {
+  return presets[i].band == BAND_FM && presets[i].frequency == EE_PRESETS_FREQUENCY;
+}
+
+static String memCellText(byte i) {
+  if (memCellEmpty(i)) return TR("пусто", "empty");
+  String s = stationText(presets[i].band, presets[i].frequency);
+  String ps = cellNameRaw(presets[i].RDSPS);
+  ps.trim();
+  if (ps.length()) s += "  " + ps;
+  return s;
+}
+
+// ---------------------------------------------------------------------------
+//  v1.4: names of memory cells for the screen. A cell keeps 8 bytes (like an
+//  RDS PS). Names are Latin; an RDS name stored as it came (UTF-8, e.g. with
+//  accents) stays readable, and bytes that are not valid UTF-8 are read as
+//  Windows-1251 (Cyrillic of a test build), not shown as garbage.
+// ---------------------------------------------------------------------------
+static bool utf8Valid(const uint8_t *p, byte n) {
+  for (byte k = 0; k < n; ) {
+    uint8_t c = p[k];
+    byte len = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 0;
+    if (len == 0 || k + len > n) return false;
+    for (byte j = 1; j < len; j++) if ((p[k + j] & 0xC0) != 0x80) return false;
+    k += len;
+  }
+  return true;
+}
+
+static void putUtf8(String &out, uint16_t cp) {
+  if (cp < 0x80) {
+    out += (char)cp;
+  } else if (cp < 0x800) {
+    out += (char)(0xC0 | (cp >> 6));
+    out += (char)(0x80 | (cp & 0x3F));
+  } else {
+    out += (char)(0xE0 | (cp >> 12));
+    out += (char)(0x80 | ((cp >> 6) & 0x3F));
+    out += (char)(0x80 | (cp & 0x3F));
+  }
+}
+
+static uint16_t cp1251ToUni(uint8_t b) {
+  if (b < 0x80) return b;
+  if (b >= 0xC0) return 0x410 + (b - 0xC0);
+  if (b == 0xA8) return 0x401;
+  if (b == 0xB8) return 0x451;
+  return '?';
+}
+
+// the name of a cell (up to 8 bytes) as UTF-8 for the screen
+static String cellNameRaw(const char *p) {
+  byte n = 0;
+  while (n < 8 && p[n]) n++;
+  bool high = false;
+  for (byte k = 0; k < n; k++) if ((uint8_t)p[k] >= 0x80) high = true;
+  String out;
+  if (!high || utf8Valid((const uint8_t *)p, n)) {
+    for (byte k = 0; k < n; k++) out += p[k];
+  } else {
+    for (byte k = 0; k < n; k++) putUtf8(out, cp1251ToUni((uint8_t)p[k]));
+  }
+  return out;
+}
+
+String extrasCellName(byte pos) {
+  if (pos >= EE_PRESETS_CNT) return String("");
+  return cellNameRaw(presets[pos].RDSPS);
+}
+
+// v1.4: names of cells are Latin only (wish of the author). A Cyrillic RDS
+// name is transliterated when it is stored ("РАДИО 7" -> "RADIO 7").
+static const char* const translit[64] = {
+  "A", "B", "V", "G", "D", "E", "ZH", "Z", "I", "Y", "K", "L", "M", "N", "O", "P",
+  "R", "S", "T", "U", "F", "KH", "TS", "CH", "SH", "SCH", "", "Y", "", "E", "YU", "YA",
+  "a", "b", "v", "g", "d", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p",
+  "r", "s", "t", "u", "f", "kh", "ts", "ch", "sh", "sch", "", "y", "", "e", "yu", "ya"
+};
+
+// a UTF-8 name (e.g. the PS on screen) into the 8 bytes of a cell
+void extrasCellNameStore(const String &utf8, char *out) {
+  const uint8_t *p = (const uint8_t *)utf8.c_str();
+  size_t n = utf8.length();
+  byte o = 0;
+  size_t k = 0;
+  while (k < n && o < 8) {
+    uint8_t c = p[k];
+    byte len = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : 1;
+    if (len == 2 && k + 1 < n) {
+      uint16_t cp = ((c & 0x1F) << 6) | (p[k + 1] & 0x3F);
+      const char *t = nullptr;
+      if (cp >= 0x410 && cp <= 0x44F) t = translit[cp - 0x410];
+      else if (cp == 0x401) t = "E";
+      else if (cp == 0x451) t = "e";
+      if (t) {                                 // Cyrillic letter -> Latin letters
+        for (byte j = 0; t[j] && o < 8; j++) out[o++] = t[j];
+        k += 2;
+        continue;
+      }
+    }
+    if (o + len > 8) break;                    // other characters as they came, whole ones only
+    for (byte j = 0; j < len && k < n; j++) out[o++] = (char)p[k++];
+  }
+  while (o < 9) out[o++] = 0;
+}
+
+// v1.4: the cell of the station that plays, -1 = none. Cached. 1.5: MEM mode
+// only (the tuned cell); MAN / AUTO never show a cell name.
+static uint16_t memGen = 0;                  // bumped when cells change
+static int cellOfStation() {
+  static byte cBand = 0xFF;
+  static unsigned int cFreq = 0;
+  static uint16_t cGen = 0xFFFF;
+  static int cPos = -1;
+  static byte cMemPos = 0xFF;
+  unsigned int f = bandFrequency(band);
+  byte mp = (tunemode == TUNE_MEM) ? memorypos : 0xFF;
+  if (band == cBand && f == cFreq && memGen == cGen && mp == cMemPos) return cPos;
+  cBand = band;
+  cFreq = f;
+  cGen = memGen;
+  cMemPos = mp;
+  cPos = -1;
+  // 1.5: only in MEM mode, the cell that is tuned. In MAN / AUTO the name of a
+  // cell with the same frequency showed up too (the author: inconvenient)
+  if (mp < EE_PRESETS_CNT && !memCellEmpty(mp) && presets[mp].band == band && presets[mp].frequency == f && presets[mp].RDSPS[0] && presets[mp].RDSPS[0] != ' ') {
+    cPos = mp;
+  }
+  return cPos;
+}
+
+void extrasMemChanged() {
+  memGen++;
+}
+
+// PS area: the name of the cell instead of the RDS PS (option, MEM page)
+// 1.5: with "только без RDS" the cell name is shown only while the station
+// has no PS: on AM, on FM without RDS after 1 s, on FM with RDS but no PS yet
+// after 5 s. A station with an RDS name keeps it (the author's wish).
+static bool cellNameNoPS() {
+  static byte lb = 0xFF;
+  static unsigned int lf = 0;
+  static unsigned long tc = 0;
+  unsigned int f = bandFrequency(band);
+  if (band != lb || f != lf) {               // tuned: the PS may still come
+    lb = band;
+    lf = f;
+    tc = millis();
+  }
+  if (band > BAND_GAP) return true;          // AM: no RDS
+  String ps = radio.rds.stationName;
+  ps.trim();
+  if (ps.length()) return false;
+  return millis() - tc >= (radio.rds.hasRDS ? 5000UL : 1000UL);
+}
+
+bool extrasCellNameShown(String &name) {
+  bool noPS = cellNameNoPS();                // first: it notices every retune, named cell or not
+  if (!x_showName) return false;
+  int c = cellOfStation();
+  if (c < 0) return false;
+  if (x_showName == 1 && !noPS) return false;
+  name = extrasCellName(c);
+  name.trim();
+  return name.length() > 0;
+}
+
+// big clock, signal monitor: the station's name - the cell name (option),
+// the RDS PS, or for a station without RDS the cell name in any case
+static String stationDisplayName() {
+  String n;
+  if (extrasCellNameShown(n)) return n;
+  if (band < BAND_GAP) {
+    n = radio.rds.stationName;
+    n.trim();
+    if (n.length()) return n;
+  }
+  int c = cellOfStation();
+  if (c >= 0) {
+    n = extrasCellName(c);
+    n.trim();
+  }
+  return n;
+}
+
+static byte memCount() {
+  byte n = 0;
+  for (byte i = x_memFrom; i <= x_memTo; i++) if (!memCellEmpty(i)) n++;
+  return n;
+}
+
+static byte memGaps() {                      // empty cells before the last station of the range
+  int last = -1;
+  for (int i = x_memTo; i >= x_memFrom; i--) {
+    if (!memCellEmpty(i)) {
+      last = i;
+      break;
+    }
+  }
+  if (last < 0) return 0;
+  byte g = 0;
+  for (int i = x_memFrom; i < last; i++) if (memCellEmpty(i)) g++;
+  return g;
+}
+
+static void memWriteCell(byte pos, const mem &m) {
+  presets[pos] = m;
+  EEPROM.writeByte(pos + EE_PRESETS_BAND_START, m.band);
+  EEPROM.writeByte(pos + EE_PRESET_BW_START, m.bw);
+  EEPROM.writeByte(pos + EE_PRESET_MS_START, m.ms);
+  EEPROM.writeUInt((pos * 4) + EE_PRESETS_FREQUENCY_START, m.frequency);
+  for (byte y = 0; y < 9; y++) EEPROM.writeByte((pos * 9) + y + EE_PRESETS_RDSPS_START, m.RDSPS[y]);
+  for (byte y = 0; y < 5; y++) EEPROM.writeByte((pos * 5) + y + EE_PRESETS_RDSPI_START, m.RDSPI[y]);
+}
+
+static uint32_t memSortKey(const mem &m) {   // FM bands first (OIRT 65.9 .. FM 108 MHz), then AM in kHz
+  return ((uint32_t)(m.band > BAND_GAP ? 1 : 0) << 24) | (m.frequency & 0xFFFFFF);
+}
+
+// returns the number of stations in the range
+static byte memReorder(bool sort) {
+  byte a = x_memFrom, b = x_memTo;
+  byte n = memCount();
+  if (n == 0) return 0;
+  mem *t = (mem *)malloc(sizeof(mem) * n);
+  if (!t) return 0;
+  byte k = 0;
+  for (byte i = a; i <= b; i++) if (!memCellEmpty(i)) t[k++] = presets[i];
+  if (sort) {                                // insertion sort: stable, at most 99 cells
+    for (byte i = 1; i < n; i++) {
+      mem v = t[i];
+      int j = i - 1;
+      while (j >= 0 && memSortKey(t[j]) > memSortKey(v)) {
+        t[j + 1] = t[j];
+        j--;
+      }
+      t[j + 1] = v;
+    }
+  }
+  // the listened cell follows its station
+  bool track = (tunemode == TUNE_MEM && memorypos >= a && memorypos <= b && !memCellEmpty(memorypos));
+  byte tb = presets[memorypos].band;
+  unsigned int tf = presets[memorypos].frequency;
+  mem empty;
+  memset(&empty, 0, sizeof(empty));
+  empty.band = BAND_FM;
+  empty.frequency = EE_PRESETS_FREQUENCY;
+  empty.bw = 0;
+  empty.ms = 1;
+  for (byte i = 0; i <= b - a; i++) memWriteCell(a + i, i < n ? t[i] : empty);
+  EEPROM.commit();
+  memGen++;
+  free(t);
+  if (track) {
+    for (byte i = a; i <= b; i++) {
+      if (presets[i].band == tb && presets[i].frequency == tf) {
+        memorypos = i;
+        memoryposprevious = i;
+        EEPROM.writeByte(EE_BYTE_MEMORYPOS, memorypos);
+        EEPROM.commit();
+        break;
+      }
+    }
+  }
+  return n;
+}
+
+static void memRun(bool sort) {
+  wzWaitRelease();
+  byte n = memCount();
+  String range = String(TR("Ячейки ", "Cells ")) + String(x_memFrom + 1) + "-" + String(x_memTo + 1) + ": " +
+                 String(n) + TR(" станц.", " stations");
+  uiMenuBg(tft, 0, 0);
+  tftPrint(ALEFT, TR("ПАМЯТЬ СТАНЦИЙ", "STATION MEMORY"), 10, 6, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ACENTER, sort ? TR("Сортировать?", "Sort?") : TR("Убрать пустые?", "Close the gaps?"), 160, 40, PrimaryColor, PrimaryColorSmooth, 28);
+  tftPrint(ACENTER, range, 160, 80, ActiveColor, ActiveColorSmooth, 16);
+  if (sort) {
+    tftPrint(ACENTER, TR("По возрастанию частоты: FM, потом", "By frequency: FM, then LW, MW,"), 160, 104, SecondaryColor, SecondaryColorSmooth, 16);
+    tftPrint(ACENTER, TR("ДВ, СВ, КВ - подряд с первой ячейки", "SW - in a row from the first cell"), 160, 122, SecondaryColor, SecondaryColorSmooth, 16);
+  } else {
+    tftPrint(ACENTER, TR("Станции сдвинутся вверх по порядку,", "The stations move up in order,"), 160, 104, SecondaryColor, SecondaryColorSmooth, 16);
+    tftPrint(ACENTER, TR("пустые ячейки уйдут в конец", "the empty cells go to the end"), 160, 122, SecondaryColor, SecondaryColorSmooth, 16);
+  }
+  tftPrint(ACENTER, TR("Отменить это нельзя", "This cannot be undone"), 160, 146, GreyoutColor, BackgroundColor, 16);
+  if (n == 0) {
+    tftPrint(ACENTER, TR("В этих ячейках нет станций", "No stations in these cells"), 160, 186, SignificantColor, SignificantColorSmooth, 16);
+    unsigned long t0 = millis();
+    while (millis() - t0 < 2500 && wzInput() == 0) delay(5);
+  } else {
+    if (hardwaremodel == PORTABLE_TOUCH_ILI9341) {
+      uiButton(tft, 14, 182, 120, 40);
+      tftPrint(ACENTER, TR("Отмена", "Cancel"), 74, 192, ActiveColor, ui_bMid, 16);
+      uiButton(tft, 186, 182, 120, 40);
+      tftPrint(ACENTER, sort ? TR("Сортировать", "Sort") : TR("Сдвинуть", "Close gaps"), 246, 192, PrimaryColor, ui_bMid, 16);
+    } else {
+      tftPrint(ACENTER, TR("Нажать энкодер - выполнить", "Press the knob: go"), 160, 186, ActiveColor, ActiveColorSmooth, 16);
+      tftPrint(ACENTER, TR("MODE - отмена", "MODE - cancel"), 160, 206, GreyoutColor, BackgroundColor, 16);
+    }
+    for (;;) {
+      int in = wzInput();
+      if (in == -2) break;
+      if (in == 2) {
+        byte done = memReorder(sort);
+        uiMenuBg(tft, 0, 0);
+        tftPrint(ALEFT, TR("ПАМЯТЬ СТАНЦИЙ", "STATION MEMORY"), 10, 6, PrimaryColor, PrimaryColorSmooth, 16);
+        tftPrint(ACENTER, TR("Готово", "Done"), 160, 70, PrimaryColor, PrimaryColorSmooth, 28);
+        String res = String(TR("Станций: ", "Stations: ")) + String(done) + TR(", ячейки ", ", cells ") +
+                     String(x_memFrom + 1) + "-" + String(x_memFrom + done);
+        tftPrint(ACENTER, res, 160, 112, ActiveColor, ActiveColorSmooth, 16);
+        unsigned long t0 = millis();
+        while (millis() - t0 < 2000 && wzInput() == 0) delay(5);
+        break;
+      }
+      delay(5);
+    }
+  }
+  rotary = 0;
+  touch_detect = false;
+  firstTouchHandled = false;
+}
+
+// ---- keypad for a cell number --------------------------------------------------
+static void memKPInfo() {
+  tft.fillRect(8, 29, 304, 17, BackgroundColor);
+  String s;
+  int col = SecondaryColor, sm = SecondaryColorSmooth;
+  if (freq_in == 0) {
+    s = TR("Номер 1-99, OK - настроиться", "Number 1-99, OK tunes");
+  } else {
+    byte i = freq_in - 1;
+    s = String(freq_in) + ": " + memCellText(i);
+    if (memCellEmpty(i)) {
+      col = GreyoutColor;
+      sm = BackgroundColor;
+    } else {
+      col = ActiveColor;
+      sm = ActiveColorSmooth;
+    }
+  }
+  tftPrint(ACENTER, s, 160, 29, col, sm, 16);
+}
+
+void extrasMemKeypadOpen() {
+  memKP = true;
+  freqkeypadtune = true;
+  freq_in = 0;
+  freqKeyFocus = 20;                         // 1.5.1 (v2.20.12 entry screen): OK has the knob focus
+  rotary = 0;
+  uiMenuBg(tft, 0, 0);
+  tftPrint(ACENTER, TR("ЯЧЕЙКА ПАМЯТИ", "MEMORY CELL"), 160, 6, PrimaryColor, PrimaryColorSmooth, 16);
+  showFreqKeypad();                          // keys only: no band row for a cell number
+  memKPInfo();
+}
+
+// 1.5.1: the v2.20.12 entry screen gives a control number (touch, knob push):
+// 5..20 are the 16 keys "1 2 3 X / 4 5 6 - / 7 8 9 - / C 0 <- OK"
+void extrasMemKeypadFocus(int focus) {
+  if (!extrasMemKeypadActive() || focus < 5 || focus > 20) return;
+  if (focus != freqKeyFocus) {               // the knob focus follows a tap
+    byte prev = freqKeyFocus;
+    freqKeyFocus = focus;
+    drawFreqInputControl(prev);
+    drawFreqInputControl(freqKeyFocus);
+  }
+  switch (focus - 5) {
+    case 0: case 1: case 2: extrasMemKeypadTouch(focus - 4, false, false, false, false); break;
+    case 4: case 5: case 6: extrasMemKeypadTouch(focus - 5, false, false, false, false); break;
+    case 8: case 9: case 10: extrasMemKeypadTouch(focus - 6, false, false, false, false); break;
+    case 13: extrasMemKeypadTouch(0, false, false, false, false); break;
+    case 12: extrasMemKeypadTouch(-1, true, false, false, false); break;
+    case 14: extrasMemKeypadTouch(-1, false, true, false, false); break;
+    case 15: extrasMemKeypadTouch(-1, false, false, true, false); break;
+    case 3: extrasMemKeypadTouch(-1, false, false, false, true); break;
+  }
+}
+
+void extrasMemKeypadReset() {
+  memKP = false;
+}
+
+bool extrasMemKeypadActive() {
+  return memKP && freqkeypadtune;
+}
+
+static void memKPClose() {
+  memKP = false;
+  freqkeypadtune = false;
+  freq_in = 0;
+}
+
+static void memKPGo() {
+  if (freq_in < 1 || freq_in > EE_PRESETS_CNT) return;
+  byte i = freq_in - 1;
+  if (memCellEmpty(i)) {                     // empty: number in red, the keypad stays
+    ShowNum(freq_in, SignificantColor, SignificantColorSmooth);
+    return;
+  }
+  memKPClose();
+  if (i != memorypos) memoryposprevious = memorypos;
+  memorypos = i;
+  leave = true;
+  BuildDisplay();
+  SelectBand();
+  DoMemoryPosTune();
+  ShowFreq(0);
+  ShowMemoryPos();
+}
+
+void extrasMemKeypadTouch(int digit, bool clr, bool back, bool ok, bool cancel) {
+  if (digit >= 0) {
+    int t = freq_in * 10 + digit;
+    if (t <= EE_PRESETS_CNT) freq_in = t;    // 1 .. 99, a third digit is not taken
+    ShowNum(freq_in, -1, -1);
+    memKPInfo();
+  } else if (clr || back) {
+    freq_in = clr ? 0 : freq_in / 10;
+    ShowNum(freq_in, -1, -1);
+    memKPInfo();
+  } else if (ok) {
+    memKPGo();
+  } else if (cancel) {
+    memKPClose();
+    leave = true;
+    BuildDisplay();
+    SelectBand();
+  }
+}
+
+bool extrasMemKeypadKey(int num) {
+  if (!extrasMemKeypadActive()) return false;
+  if (num >= 0 && num <= 9) extrasMemKeypadTouch(num, false, false, false, false);
+  else if (num == 13) memKPGo();
+  else if (num == 127) extrasMemKeypadTouch(-1, false, false, false, true);   // v1.4: DX = cancel
+  return true;
+}
+
+
+// ---------------------------------------------------------------------------
+//  v1.3.5: names of memory cells in Latin letters (wish of a tester).
+//  After a station is stored by hand (MEM mode: knob - choose the cell -
+//  knob) the name editor opens with the RDS name of the station; or later:
+//  "Сканер и память" -> "Память станций" -> "Назвать ячейку". The name
+//  (8 characters, like an RDS PS) is shown for the cell in the PS area
+//  (option, v1.4), on the big clock, in the cell keypad and in the lists.
+//  Latin only (v1.4: a Cyrillic RDS name is stored transliterated).
+//    touch:  letter keys, "Пробел", "<-", "Отмена", "OK"; a tap on a
+//            character box puts the cursor there
+//    knob:   turn = letter at the cursor, press = next character;
+//    BW = previous character, MODE (or Enter) = save, BAND = cancel;
+//    DP-666 digit keys type digits, DX deletes (v1.4).
+// ---------------------------------------------------------------------------
+static const char NE_CHARS[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.+/";   // knob order
+#define NE_KEYS 40                            // the keyboard: NE_CHARS without the space
+#define NE_BOX_X 8
+#define NE_BOX_P 38
+#define NE_BOX_Y 32
+#define NE_KEY_X 5
+#define NE_KEY_P 31
+#define NE_KEY_Y 80
+#define NE_BOT_Y 205
+
+static int neCharIdx(char c) {
+  for (byte k = 0; k < sizeof(NE_CHARS) - 1; k++) if (NE_CHARS[k] == c) return k;
+  return 0;
+}
+
+static void neDrawBox(const char *nm, byte i, bool cur) {
+  int x = NE_BOX_X + i * NE_BOX_P;
+  uiButton(tft, x, NE_BOX_Y, 34, 40);
+  if (cur) {
+    tft.drawRoundRect(x - 1, NE_BOX_Y - 1, 36, 42, 5, PrimaryColor);
+    tft.drawRoundRect(x - 2, NE_BOX_Y - 2, 38, 44, 6, PrimaryColor);
+    tft.fillRect(x + 7, NE_BOX_Y + 34, 20, 3, PrimaryColor);   // cursor
+  }
+  char s[2] = {nm[i], 0};
+  if (nm[i] != ' ') tftPrint(ACENTER, s, x + 17, NE_BOX_Y + 5, ActiveColor, ui_bMid, 28);
+}
+
+static void neDrawBoxes(const char *nm, byte cur) {
+  uiPanelRows(tft, 3, 28, 314, 210, ui_pTop, ui_pMid, ui_pBot, NE_BOX_Y - 3, NE_BOX_Y + 43);
+  tft.drawFastVLine(3, NE_BOX_Y - 3, 46, ui_border);
+  tft.drawFastVLine(316, NE_BOX_Y - 3, 46, ui_border);
+  for (byte k = 0; k < 8; k++) neDrawBox(nm, k, k == cur);
+}
+
+static void neDrawKey(byte k, bool sel) {
+  int x = NE_KEY_X + (k % 10) * NE_KEY_P, y = NE_KEY_Y + (k / 10) * NE_KEY_P;
+  uiButton(tft, x, y, 29, 28);
+  if (sel) {
+    tft.drawRoundRect(x, y, 29, 28, 4, PrimaryColor);
+    tft.drawRoundRect(x + 1, y + 1, 27, 26, 3, PrimaryColor);
+  }
+  char s[2] = {NE_CHARS[k + 1], 0};
+  tftPrint(ACENTER, s, x + 15, y + 5, sel ? PrimaryColor : ActiveColor, ui_bMid, 16);
+}
+
+static void neDrawBottom() {
+  bool touch = (hardwaremodel == PORTABLE_TOUCH_ILI9341);
+  if (touch) {
+    uiButton(tft, 5, NE_BOT_Y, 80, 30);
+    tftPrint(ACENTER, TR("Пробел", "Space"), 45, NE_BOT_Y + 6, ActiveColor, ui_bMid, 16);
+    uiButton(tft, 89, NE_BOT_Y, 52, 30);
+    tftPrint(ACENTER, "<-", 115, NE_BOT_Y + 6, ActiveColor, ui_bMid, 16);
+    uiButton(tft, 145, NE_BOT_Y, 82, 30);
+    tftPrint(ACENTER, TR("Отмена", "Cancel"), 186, NE_BOT_Y + 6, ActiveColor, ui_bMid, 16);
+    uiButton(tft, 231, NE_BOT_Y, 84, 30);
+    tftPrint(ACENTER, "OK", 273, NE_BOT_Y + 6, PrimaryColor, ui_bMid, 16);
+  } else {
+    tftPrint(ACENTER, TR("Ручка - буква, нажать - дальше, BW - назад", "Knob: letter, press: next, BW: back"), 160, NE_BOT_Y, SecondaryColor, SecondaryColorSmooth, 16);
+    tftPrint(ACENTER, TR("MODE - сохранить, BAND - отмена", "MODE: save, BAND: cancel"), 160, NE_BOT_Y + 17, GreyoutColor, BackgroundColor, 16);
+  }
+}
+
+// 0 nothing, +1 / -1 knob, 10 knob press, 11 BW, 12 MODE / Enter, 13 BAND,
+// 20 touch (tx, ty), 30 + d digit key
+static int neInput(uint16_t &tx, uint16_t &ty) {
+  if (rotary != 0) {
+    int r = rotary;
+    rotary = 0;
+    return (r == -1) ? 1 : -1;               // -1 is "up" in this firmware
+  }
+  if (wzPressed(x_pinRot)) return 10;
+  if (wzPressed(x_pinBW)) return 11;
+  if (wzPressed(x_pinMode)) return 12;
+  if (wzPressed(x_pinBand)) return 13;
+  if (hardwaremodel == PORTABLE_TOUCH_ILI9341 && tft.getTouchRawZ() > 100) {
+    uint16_t x = 0, y = 0;
+    bool ok = extrasTouchSample(&x, &y);
+    unsigned long t0 = millis();
+    while (tft.getTouchRawZ() > 100 && millis() - t0 < 5000) delay(10);
+    delay(30);
+    if (!ok) return 0;
+    tx = x;
+    ty = y;
+    return 20;
+  }
+#ifdef DEEPELEC_DP_66X
+  if (digitalRead(14) == LOW || extrasKeypadPollDue()) {   // keypad interrupt (EXT_IRQ), 1.5.1: or polled
+    int num = GetNum();
+    if (num >= 0 && num <= 9) return 30 + num;
+    if (num == 13) return 12;
+    if (num == 127) return 14;                // v1.4: DX = backspace
+  }
+#endif
+  return 0;
+}
+
+static bool memNameEdit(byte pos) {
+  wzWaitRelease();
+  char nm[9];
+  // the stored name as editable Latin capitals (Cyrillic transliterated)
+  extrasCellNameStore(cellNameRaw(presets[pos].RDSPS), nm);
+  bool any = false;
+  for (byte k = 0; k < 8; k++) {
+    char c = nm[k];
+    if (c == 0) any = true;
+    if (any) c = ' ';
+    if (c >= 'a' && c <= 'z') c -= 32;        // the keyboard has capitals only
+    if (c != ' ' && neCharIdx(c) == 0) c = ' ';   // characters the keyboard does not have
+    nm[k] = c;
+  }
+  nm[8] = 0;
+  byte cur = 0;
+  uiMenuBg(tft, 0, 0);
+  tftPrint(ALEFT, String(TR("ИМЯ ЯЧЕЙКИ ", "NAME OF CELL ")) + String(pos + 1), 10, 6, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ARIGHT, stationText(presets[pos].band, p

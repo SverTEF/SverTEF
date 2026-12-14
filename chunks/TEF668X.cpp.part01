@@ -1,0 +1,751 @@
+         }
+                    }
+                  }
+                }
+              }
+              rdsCold = rds.rdsC;
+            }
+          }
+        } break;
+
+      case RDS_GROUP_1A:
+      case RDS_GROUP_1B: {
+          if (!rdsCerrorThreshold) {
+            if (((rds.rdsC >> 12) & 0x07) == 0 && rdsblock == RDS_GROUP_1A) {                               // ECC code readout
+              rds.ECC = rds.rdsC & 0xff;
+              rds.hasECC = true;
+
+              switch (rds.picode[0]) {
+                case '1': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[129];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[136];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[152];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[104];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[73];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[83];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[0];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[1];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[2];
+                    if (rds.ECC == 227) rds.ECCtext = ECCtext[59];
+                    if (rds.ECC == 228) rds.ECCtext = ECCtext[3];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[179];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[197];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[124];
+                    if (rds.ECC == 243) rds.ECCtext = ECCtext[200];
+                    break;
+                  }
+
+                case '2': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[130];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[141];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[155];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[106];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[126];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[95];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[4];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[5];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[6];
+                    if (rds.ECC == 227) rds.ECCtext = ECCtext[7];
+                    if (rds.ECC == 228) rds.ECCtext = ECCtext[8];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[180];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[187];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[77];
+                    if (rds.ECC == 243) rds.ECCtext = ECCtext[218];
+                    break;
+                  }
+
+                case '3': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[224];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[156];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[132];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[112];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[119];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[72];
+                    if (rds.ECC == 211) rds.ECCtext = ECCtext[92];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[9];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[10];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[11];
+                    if (rds.ECC == 227) rds.ECCtext = ECCtext[12];
+                    if (rds.ECC == 228) rds.ECCtext = ECCtext[16];
+                    if (rds.ECC == 229) rds.ECCtext = ECCtext[63];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[181];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[227];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[189];
+                    if (rds.ECC == 243) rds.ECCtext = ECCtext[219];
+                    break;
+                  }
+
+                case '4': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[148];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[157];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[127];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[69];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[91];
+                    if (rds.ECC == 211) rds.ECCtext = ECCtext[103];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[13];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[14];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[15];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[182];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[210];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[213];
+                    break;
+                  }
+
+                case '5': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[133];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[159];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[68];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[79];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[88];
+                    if (rds.ECC == 211) rds.ECCtext = ECCtext[78];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[17];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[18];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[19];
+                    if (rds.ECC == 227) rds.ECCtext = ECCtext[65];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[183];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[191];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[193];
+                    break;
+                  }
+
+                case '6': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[134];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[163];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[171];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[96];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[105];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[123];
+                    if (rds.ECC == 211) rds.ECCtext = ECCtext[125];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[20];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[21];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[22];
+                    if (rds.ECC == 228) rds.ECCtext = ECCtext[24];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[184];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[76];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[201];
+                    break;
+                  }
+
+                case '7': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[139];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[161];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[164];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[113];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[81];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[84];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[25];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[26];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[27];
+                    if (rds.ECC == 228) rds.ECCtext = ECCtext[62];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[185];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[207];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[221];
+                    break;
+                  }
+
+                case '8': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[142];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[170];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[116];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[117];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[74];
+                    if (rds.ECC == 211) rds.ECCtext = ECCtext[82];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[28];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[29];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[30];
+                    if (rds.ECC == 227) rds.ECCtext = ECCtext[31];
+                    if (rds.ECC == 228) rds.ECCtext = ECCtext[32];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[186];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[195];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[212];
+                    if (rds.ECC == 243) rds.ECCtext = ECCtext[190];
+                    break;
+                  }
+
+                case '9': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[143];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[162];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[174];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[120];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[102];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[107];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[33];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[34];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[35];
+                    if (rds.ECC == 227) rds.ECCtext = ECCtext[36];
+                    if (rds.ECC == 228) rds.ECCtext = ECCtext[37];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[80];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[209];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[196];
+                    if (rds.ECC == 243) rds.ECCtext = ECCtext[211];
+                    if (rds.ECC == 244) rds.ECCtext = ECCtext[190];
+                    break;
+                  }
+
+                case 'A': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[131];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[144];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[166];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[85];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[97];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[121];
+                    if (rds.ECC == 211) rds.ECCtext = ECCtext[70];
+                    if (rds.ECC == 212) rds.ECCtext = ECCtext[86];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[38];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[39];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[40];
+                    if (rds.ECC == 227) rds.ECCtext = ECCtext[41];
+                    if (rds.ECC == 228) rds.ECCtext = ECCtext[60];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[178];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[215];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[214];
+                    break;
+                  }
+
+                case 'B': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 161) rds.ECCtext = ECCtext[138];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[137];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[145];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[167];
+                    if (rds.ECC == 165) rds.ECCtext = ECCtext[158];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[101];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[109];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[100];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[42];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[43];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[44];
+                    if (rds.ECC == 227) rds.ECCtext = ECCtext[61];
+                    if (rds.ECC == 228) rds.ECCtext = ECCtext[66];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[206];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[188];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[203];
+                    if (rds.ECC == 243) rds.ECCtext = ECCtext[93];
+                    if (rds.ECC == 244) rds.ECCtext = ECCtext[204];
+                    break;
+                  }
+
+                case 'C': {
+                    if (rds.ECC == 161) rds.ECCtext = ECCtext[138];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[223];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[140];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[146];
+                    if (rds.ECC == 165) rds.ECCtext = ECCtext[169];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[110];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[108];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[111];
+                    if (rds.ECC == 211) rds.ECCtext = ECCtext[87];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[45];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[46];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[47];
+                    if (rds.ECC == 227) rds.ECCtext = ECCtext[48];
+                    if (rds.ECC == 228) rds.ECCtext = ECCtext[118];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[190];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[216];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[194];
+                    break;
+                  }
+
+                case 'D': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 161) rds.ECCtext = ECCtext[138];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[225];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[150];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[154];
+                    if (rds.ECC == 165) rds.ECCtext = ECCtext[158];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[90];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[89];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[0];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[49];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[23];
+                    if (rds.ECC == 227) rds.ECCtext = ECCtext[122];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[198];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[217];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[128];
+                    break;
+                  }
+
+                case 'E': {
+                    if (rds.ECC == 160) rds.ECCtext = ECCtext[226];
+                    if (rds.ECC == 161) rds.ECCtext = ECCtext[138];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[151];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[172];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[175];
+                    if (rds.ECC == 165) rds.ECCtext = ECCtext[158];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[99];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[115];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[94];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[50];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[51];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[52];
+                    if (rds.ECC == 227) rds.ECCtext = ECCtext[53];
+                    if (rds.ECC == 228) rds.ECCtext = ECCtext[64];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[98];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[199];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[208];
+                    if (rds.ECC == 243) rds.ECCtext = ECCtext[205];
+                    break;
+                  }
+
+                case 'F': {
+                    if (rds.ECC == 161) rds.ECCtext = ECCtext[149];
+                    if (rds.ECC == 162) rds.ECCtext = ECCtext[222];
+                    if (rds.ECC == 163) rds.ECCtext = ECCtext[153];
+                    if (rds.ECC == 164) rds.ECCtext = ECCtext[176];
+                    if (rds.ECC == 165) rds.ECCtext = ECCtext[158];
+                    if (rds.ECC == 166) rds.ECCtext = ECCtext[168];
+                    if (rds.ECC == 208) rds.ECCtext = ECCtext[67];
+                    if (rds.ECC == 209) rds.ECCtext = ECCtext[75];
+                    if (rds.ECC == 210) rds.ECCtext = ECCtext[114];
+                    if (rds.ECC == 224) rds.ECCtext = ECCtext[54];
+                    if (rds.ECC == 225) rds.ECCtext = ECCtext[55];
+                    if (rds.ECC == 226) rds.ECCtext = ECCtext[56];
+                    if (rds.ECC == 227) rds.ECCtext = ECCtext[57];
+                    if (rds.ECC == 228) rds.ECCtext = ECCtext[58];
+                    if (rds.ECC == 240) rds.ECCtext = ECCtext[202];
+                    if (rds.ECC == 241) rds.ECCtext = ECCtext[192];
+                    if (rds.ECC == 242) rds.ECCtext = ECCtext[220];
+                    if (rds.ECC == 243) rds.ECCtext = ECCtext[71];
+                    break;
+                  }
+                default: {
+                    rds.ECCtext = "";
+                    break;
+                  }
+              }
+            }
+
+            if (((rds.rdsC >> 12) & 0x07) == 3 && rdsblock == RDS_GROUP_1A) {                   // LIC code readout
+              rds.LIC = rds.rdsC & 0xff;
+              rds.hasLIC = true;
+              if (rds.LIC > 0 && rds.LIC < 128) rds.LICtext = LICtext[rds.LIC]; else rds.LICtext = "";
+            }
+          }
+
+          if (((rds.rdsC >> 12) & 7) == 1 && rdsblock == RDS_GROUP_1A) rds.hasTMC = true;        // TMC flag (variant 1, ignore the linkage actuator bit)
+
+          if (!rdsDerrorThreshold) {
+            if (rds.rdsD != 0) {                                                                // PIN decoder
+              if ((rds.rdsD & 0x3f) < 61 && ((rds.rdsD >> 6) & 0x1f) < 24) {
+                rds.hasPIN = true;
+                rds.pinMin = rds.rdsD & 0x3f;
+                rds.pinHour = rds.rdsD >> 6 & 0x1f;
+                rds.pinDay = rds.rdsD >> 11 & 0x1f;
+              }
+            }
+          }
+        } break;
+
+      case RDS_GROUP_2A: {
+          if (showrdserrors == 3 || (!rdsBerrorThreshold && !rdsCerrorThreshold && !rdsDerrorThreshold)) {
+            // RT decoder (64 characters)
+            rds.hasRT = true;
+            rds.rtAB = (bitRead(rds.rdsB, 4));                                                  // Get AB flag
+
+            if (initab) {
+              rtABold = rds.rtAB;
+              initab = false;
+            }
+
+            byte segment = rds.rdsB & 0xf;                                                      // RT character segment
+            char seg[4] = { (char)(rds.rdsC >> 8), (char)(rds.rdsC & 0xff), (char)(rds.rdsD >> 8), (char)(rds.rdsD & 0xff) };
+
+            // A new text starts with a toggled A/B flag. Stations that never toggle it are
+            // caught by a segment that no longer matches what was received for it before.
+            bool newText = rds.rtAB != rtABold;
+            if (!newText && (rtSegments & (1 << segment)) && memcmp(seg, rt_buffer + segment * 4, 4) != 0) newText = true;
+            if (newText) {
+              for (byte i = 0; i < 64; i++) rt_buffer[i] = 0x20;
+              rt_buffer[64] = '\0';
+              rtSegments = 0;
+              rtABold = rds.rtAB;
+            }
+
+            memcpy(rt_buffer + segment * 4, seg, 4);
+            rtSegments |= 1 << segment;
+
+            byte endmarkerRT64 = 64;
+            for (byte i = 0; i < endmarkerRT64; i++) {
+              if (rt_buffer[i] == 0x0d) {
+                endmarkerRT64 = i;
+                break;
+              }
+            }
+
+            // Complete when every segment up to the end marker, or all 16, has been received.
+            uint16_t needed = endmarkerRT64 < 64 ? (1 << (endmarkerRT64 / 4 + 1)) - 1 : 0xFFFF;
+            bool complete = (rtSegments & needed) == needed;
+
+            // Without RT buffering the text builds up on screen as it comes in. With it the
+            // screen keeps the previous text until the new one is complete; only the first
+            // text after tuning builds up, so the screen is not empty for seconds.
+            if (!rds.rtbuffer || initrt || complete) {
+              if (complete) initrt = false;
+              char rt_buffer_temp[129];
+              bool found = false;
+              strcpy(rt_buffer_temp, rt_buffer);
+
+              for (int i = 0; i < 129; i++) {
+                if (rt_buffer_temp[i] == 0x0D) {
+                  found = true;
+                }
+                if (found) {
+                  rt_buffer_temp[i] = '\0';
+                }
+              }
+
+              wchar_t RTtext[65] = L"";                                                         // Create 16 bit char buffer for Extended ASCII
+              RDScharConverter(rt_buffer_temp, RTtext, sizeof(RTtext) / sizeof(wchar_t), (underscore > 1 ? true : false)); // Convert 8 bit ASCII to 16 bit ASCII
+              rds.stationText = convertToUTF8(RTtext);                                          // Convert RDS characterset to ASCII
+              rds.stationText = extractUTF8Substring(rds.stationText, 0, endmarkerRT64, (underscore > 1 ? true : false));  // Make sure RT does not exceed 64 characters
+              rds.stationText = trimTrailingSpaces(rds.stationText);                            // Trim empty spaces at the end
+              rds.stationTextCodes = rds.rtbuffer ? "" : rtWithCodes(rt_buffer, 64, underscore > 1);
+            }
+
+            for (int i = 0; i < 64; i++) rt_buffer2[i] = rt_buffer[i];
+          }
+        } break;
+
+      case RDS_GROUP_2B: {
+          if (showrdserrors == 3 || (!rdsBerrorThreshold && !rdsDerrorThreshold)) {
+            // RT decoder (32 characters)
+            rds.hasRT = true;
+            rds.rtAB32 = (bitRead(rds.rdsB, 4));                                                // Get AB flag
+
+            if (rds.rtAB32 != rtAB32old) {                                                      // Erase old RT, because of AB change
+              for (byte i = 0; i < 33; i++) {
+                rt_buffer32[i] = 0x20;
+              }
+              rt_buffer32[32] = '\0';
+              rtAB32old = rds.rtAB32;
+            }
+
+            offset = (rds.rdsB & 0xf) * 2;                                                      // Get RT character segment
+            rt_buffer32[offset + 0] = rds.rdsD >> 8;                                            // First character of segment
+            rt_buffer32[offset + 1] = rds.rdsD & 0xff;                                          // Second character of segment
+
+            byte endmarkerRT32 = 32;
+            for (byte i = 0; i < endmarkerRT32; i++) {
+              if (rt_buffer32[i] == 0x0d) {
+                endmarkerRT32 = i;
+                break;
+              }
+            }
+
+
+            char rt_buffer_temp[129];
+            bool found = false;
+            strcpy(rt_buffer_temp, rt_buffer32);
+
+            for (int i = 0; i < 129; i++) {
+              if (rt_buffer_temp[i] == 0x0D) {
+                found = true;
+              }
+              if (found) {
+                rt_buffer_temp[i] = '\0';
+              }
+            }
+
+            wchar_t RTtext[33] = L"";                                                           // Create 16 bit char buffer for Extended ASCII
+            RDScharConverter(rt_buffer_temp, RTtext, sizeof(RTtext) / sizeof(wchar_t), (underscore > 1 ? true : false));   // Convert 8 bit ASCII to 16 bit ASCII
+            rds.stationText32 = convertToUTF8(RTtext);                                          // Convert RDS characterset to ASCII
+            rds.stationText32 = extractUTF8Substring(rds.stationText32, 0, endmarkerRT32, (underscore > 1 ? true : false));// Make sure RT does not exceed 32 characters
+            rds.stationText32 = trimTrailingSpaces(rds.stationText32);                          // Trim empty spaces at the end
+            rds.stationText32Codes = rds.rtbuffer ? "" : rtWithCodes(rt_buffer32, 32, underscore > 1);
+          }
+        } break;
+
+      case RDS_GROUP_3A: {
+          if (!rdsDerrorThreshold) {
+            if (rds.rdsD != 0) rds.hasAID = true;
+
+            bool isValuePresent = false;
+            for (int i = 0; i < 10; i++) {
+              if (rds.aid[i] == rds.rdsD) {
+                isValuePresent = true;
+                break;
+              }
+            }
+
+            if (!isValuePresent && rds.aid_counter < 10) {
+              rds.aid[rds.aid_counter] = rds.rdsD;
+              rds.aid_counter++;
+            }
+
+            if (rds.rdsD == 0xCD46) {                                                           // Check for TMC application
+              rds.hasTMC = true;                                                                // TMC flag
+            }
+
+            // RT+ init
+            if (rds.rdsD == 0x4BD7) {                                                           // Check for RT+ application
+              rds.hasRDSplus = true;                                                            // Set flag
+              rtplusblock = ((rds.rdsB & 0x1F) >> 1) * 2;                                       // Get RT+ Block
+            }
+
+            if (rds.rdsD == 0x0093) {                                                           // Check for DAB+ AF application
+              rds.hasDABAF = true;                                                              // Set flag
+              DABAFblock = ((rds.rdsB & 0x1F) >> 1) * 2;                                        // Get DAB AF Block
+            }
+
+            if (rds.rdsD == 0x6552) {                                                           // Check for Enhanced RT application
+              _hasEnhancedRT = true;                                                            // Set flag
+              eRTblock = ((rds.rdsB & 0x1F) >> 1) * 2;                                          // Get eRT block
+              eRTcoding = bitRead(rds.rdsC, 0);                                                 // 0 = UCS-2, 1 = UTF-8
+            }
+          }
+        } break;
+
+      case RDS_GROUP_4A: {
+          if (!rdsBerrorThreshold && !rdsCerrorThreshold && !rdsDerrorThreshold && rds.ctupdate && (rds.PICTlock == rds.rdsA || rds.PICTlock == 0)) {
+            // CT
+            uint32_t mjd;
+            mjd = (rds.rdsB & 0x03);
+            mjd <<= 15;
+            mjd += ((rds.rdsC >> 1) & 0x7FFF);
+            uint16_t hour, minute, day = 1, month = 1, year = 2020;  // Set default values for day, month, and year
+            int32_t timeoffset;
+
+            long J, C, Y, M;
+            J = mjd + 2400001 +  68569;
+            C = 4 * J / 146097;
+            J = J - (146097 * C + 3) / 4;
+            Y = 4000 * (J + 1) / 1461001;
+            J = J - 1461 * Y / 4 + 31;
+            M = 80 * (J + 0) / 2447;
+
+            if ((J - 2447 * M / 80) < 32) day = J - 2447 * M / 80;
+            J = M / 11;
+
+            if ((M +  2 - (12 * J)) < 13) month = M +  2 - (12 * J);
+            if ((100 * (C - 49) + Y + J) > 2022) year = 100 * (C - 49) + Y + J;
+
+            hour = ((rds.rdsD >> 12) & 0x000f);
+            hour += ((rds.rdsC << 4) & 0x0010);
+            timeoffset = rds.rdsD & 0x001f;
+            if (bitRead(rds.rdsD, 5)) timeoffset *= -1;
+            timeoffset *= 1800;
+            minute = (rds.rdsD & 0x0fc0) >> 6;
+
+            if (year < 2024 || hour > 23 || minute > 59 || timeoffset > 55800 || timeoffset < -55800) break;
+
+            struct tm tm;
+            tm.tm_year = year - 1900;
+            tm.tm_mon = month - 1;
+            tm.tm_mday = day;
+            tm.tm_hour = hour;
+            tm.tm_min = minute;
+            tm.tm_sec = 0;
+            tm.tm_isdst = -1;
+            time_t rdstime = mktime(&tm);
+
+            if (lastrdstime == 0) {
+              lastrdstime = rdstime;
+              lasttimeoffset = timeoffset;
+            }
+            if (((rdstime == lastrdstime + 60 && timeoffset == lasttimeoffset) || showrdserrors != 0) && extrasCtAllowed()) {
+              rds.hasCT = true;
+              rds.time = rdstime;
+              rds.offset = timeoffset;
+            } else {
+              // RDS CT is still decoded, but it is not a valid clock source
+              // while the user has selected Wi-Fi only or manual time only.
+              rds.hasCT = false;
+            }
+            lastrdstime = rdstime;
+            lasttimeoffset = timeoffset;
+          }
+        } break;
+
+      case RDS_GROUP_10A: {
+          if (!rdsCerrorThreshold && !rdsDerrorThreshold) {
+            // PTYN
+            offset = bitRead(rds.rdsB, 0);                                                        // Get char offset
+            if (rds.rdsC != 0 && rds.rdsD != 0) {
+              ptyn_buffer[(offset * 4) + 0] = rds.rdsC >> 8;                                      // Get position 1 and 5
+              ptyn_buffer[(offset * 4) + 1] = rds.rdsC & 0xFF;                                    // Get position 2 and 6
+              ptyn_buffer[(offset * 4) + 2] = rds.rdsD >> 8;                                      // Get position 3 and 7
+              ptyn_buffer[(offset * 4) + 3] = rds.rdsD & 0xFF;                                    // Get position 4 and 8
+              for (byte i = 0; i < 8; i++) PTYNtext[i] = L'\0';
+              RDScharConverter(ptyn_buffer, PTYNtext, sizeof(PTYNtext) / sizeof(wchar_t), false); // Convert 8 bit ASCII to 16 bit ASCII
+              String utf8String = convertToUTF8(PTYNtext);                                        // Convert RDS characterset to ASCII
+              rds.PTYN = extractUTF8Substring(utf8String, 0, 8, false);                           // Make sure text is not longer than 8 chars
+              rds.hasPTYN = true;
+            }
+          }
+        } break;
+
+      case RDS_GROUP_5A:
+      case RDS_GROUP_6A:
+      case RDS_GROUP_7A:
+      case RDS_GROUP_8A:
+      case RDS_GROUP_9A:
+      case RDS_GROUP_11A:
+      case RDS_GROUP_12A:
+      case RDS_GROUP_13A:   {
+          // RT+ decoding
+          if ((!rdsBerrorThreshold && !rdsCerrorThreshold && !rdsDerrorThreshold) && rtplusblock == rdsblock && rds.hasRDSplus) {
+            rds.rdsplusTag1 = ((rds.rdsB & 0x07) << 3) + (rds.rdsC >> 13);                      // Are we in the right RT+ block and is all ok to go?
+            rds.rdsplusTag2 = ((rds.rdsC & 0x01) << 5) + (rds.rdsD >> 11);
+            uint16_t start_marker_1 = (rds.rdsC >> 7) & 0x3F;
+            uint16_t length_marker_1 = (rds.rdsC >> 1) & 0x3F;
+            uint16_t start_marker_2 = (rds.rdsD >> 5) & 0x3F;
+            uint16_t length_marker_2 = (rds.rdsD & 0x1F);
+            togglebit = bitRead(lowByte(rds.rdsB), 4);
+
+            switch (rds.rdsplusTag1) {
+              case 0: rds.rdsplusTag1 = 169; break;
+              case 1 ... 53: rds.rdsplusTag1 += 111; break;
+              case 59 ... 63: rds.rdsplusTag1 += 105; break;
+              default: rds.rdsplusTag1 = 169; break;
+            }
+
+            switch (rds.rdsplusTag2) {
+              case 0: rds.rdsplusTag2 = 169; break;
+              case 1 ... 53: rds.rdsplusTag2 += 111; break;
+              case 59 ... 63: rds.rdsplusTag2 += 105; break;
+              default: rds.rdsplusTag2 = 169; break;
+            }
+
+            if (togglebit) {
+              for (int i = 0; i < 44; i++) {
+                RDSplus1[i] = 0x20;
+                RDSplus2[i] = 0x20;
+              }
+              RDSplus1[44] = 0;
+              RDSplus2[44] = 0;
+            }
+
+            if (rds.rtAB == rtABold) {
+              uint16_t copyLen1 = length_marker_1 + 1;
+              if (copyLen1 > sizeof(RDSplus1) - 1) copyLen1 = sizeof(RDSplus1) - 1;                  // Leave room for the null terminator
+              if (start_marker_1 + copyLen1 > sizeof(rt_buffer2)) copyLen1 = (start_marker_1 < sizeof(rt_buffer2)) ? sizeof(rt_buffer2) - start_marker_1 : 0;
+              for (uint16_t i = 0; i < copyLen1; i++) RDSplus1[i] = rt_buffer2[i + start_marker_1];
+              RDSplus1[copyLen1] = 0;
+
+              uint16_t copyLen2 = length_marker_2 + 1;
+              if (copyLen2 > sizeof(RDSplus2) - 1) copyLen2 = sizeof(RDSplus2) - 1;                  // Leave room for the null terminator
+              if (start_marker_2 + copyLen2 > sizeof(rt_buffer2)) copyLen2 = (start_marker_2 < sizeof(rt_buffer2)) ? sizeof(rt_buffer2) - start_marker_2 : 0;
+              for (uint16_t i = 0; i < copyLen2; i++) RDSplus2[i] = rt_buffer2[i + start_marker_2];
+              RDSplus2[copyLen2] = 0;
+            }
+
+            wchar_t RTtext1[45] = L"";                                                          // Create 16 bit char buffer for Extended ASCII
+            RDScharConverter(RDSplus1, RTtext1, sizeof(RTtext1) / sizeof(wchar_t), false);      // Convert 8 bit ASCII to 16 bit ASCII
+            rds.RTContent1 = convertToUTF8(RTtext1);                                            // Convert RDS characterset to ASCII
+            rds.RTContent1 = extractUTF8Substring(rds.RTContent1, 0, 44, false);                // Make sure RT does not exceed 32 characters
+
+            wchar_t RTtext2[45] = L"";                                                          // Create 16 bit char buffer for Extended ASCII
+            RDScharConverter(RDSplus2, RTtext2, sizeof(RTtext2) / sizeof(wchar_t), false);      // Convert 8 bit ASCII to 16 bit ASCII
+            rds.RTContent2 = convertToUTF8(RTtext2);                                            // Convert RDS characterset to ASCII
+            rds.RTContent2 = extractUTF8Substring(rds.RTContent2, 0, 44, false);                // Make sure RT does not exceed 32 characters
+          }
+
+          // eRT decoding
+          if ((!rdsBerrorThreshold && !rdsCerrorThreshold && !rdsDerrorThreshold) && eRTblock == rdsblock && _hasEnhancedRT) {
+            offset = (rds.rdsB & 0x1f) * 4;
+            eRT_buffer[offset + 0] = rds.rdsC >> 8;                                             // First character of segment
+            eRT_buffer[offset + 1] = rds.rdsC & 0xff;                                           // Second character of segment
+            eRT_buffer[offset + 2] = rds.rdsD >> 8;                                             // Thirth character of segment
+            eRT_buffer[offset + 3] = rds.rdsD & 0xff;                                           // Fourth character of segment
+            eRT_buffer[127] = '\0';
+
+            byte endmarkereRT = 127;
+            bool foundendmarker = false;
+            for (byte i = 0; i < endmarkereRT; i++) {
+              if (eRT_buffer[i] == 0x0d) {
+                foundendmarker = true;
+                endmarkereRT = i;
+                break;
+              }
+            }
+
+            if (offset == 0 || foundendmarker) {
+              if (eRTcoding) rds.enhancedRTtext = eRT_buffer; else rds.enhancedRTtext = ucs2ToUtf8(eRT_buffer, sizeof(eRT_buffer)); // Convert to UTF-8 or UCS-2
+              rds.enhancedRTtext = trimTrailingSpaces(rds.enhancedRTtext);
+              if (rds.enhancedRTtext.length() > 0) rds.hasEnhancedRT = true;
+            }
+          }
+
+
+          if (!rdsBerrorThreshold && rdsblock == 16) rds.hasTMC = true;                           // TMC flag (group 8A; bit 15 of block B is implied by the group type)
+
+          if ((!rdsBerrorThreshold && !rdsCerrorThreshold && !rdsDerrorThreshold) && DABAFblock == rdsblock && rds.hasDABAF) {
+            rds.dabaffreq = (rds.rdsC * 16);
+
+            for (size_t i = 0; i < sizeof(DABfrequencyTable) / sizeof(DABfrequencyTable[0]); ++i) {
+              if (DABfrequencyTable[i].frequency == rds.dabaffreq) strcpy(rds.dabafchannel, DABfrequencyTable[i].label);
+            }
+
+            rds.dabafeid[0] = (rds.rdsD >> 12) & 0xF;
+            rds.dabafeid[1] = (rds.rdsD >> 8) & 0xF;
+            rds.dabafeid[2] = (rds.rdsD >> 4) & 0xF;
+            rds.dabafeid[3] = rds.rdsD & 0xF;
+            for (int i = 0; i < 4; i++) {
+              if (rds.dabafeid[i] < 10) {
+                rds.dabafeid[i] += '0';                                                         // Add ASCII offset for decimal digits
+              } else {
+                rds.dabafeid[i] += 'A' - 10;                                                    // Add ASCII offset for hexadecimal letters A-F
+              }
+            }
+            rds.dabafeid[4] = 0;
+          }
+        }
+        break;
+
+      case RDS_GROUP_14A: {
+          // EON
+          if (!rdsAerrorThreshold && !rdsBerrorThreshold && !rdsCerrorThreshold && !rdsDerrorThreshold) {
+            rds.hasEON = true;                                                                  // Group is there, so we have EON
+            bool eonclean = (rds.rdsErr & 0xFF00) == 0;                                         // No corrected bits in any block: a miscorrected block can forge a TA flag, a PI or a mapped frequency
+
+            bool isValuePresent = false;
+            int eonIndex = -1;
+            int i = 0;
+            for (; i < 20; i++) {
+              if (eon[i].pi == rds.rdsD || rds.rdsA == rds.rdsD) {                              // Check if EON is already in array
+                isValuePresent = true;
+                eonIndex = i;
+                break;
+              }
+            }
+
+            if (!isValuePresent) {
+              eon[eon_counter].picode[0] = (rds.rdsD >> 12) & 0xF;
+              eon[eon_counter].picode[1] = (rds.rdsD >> 8) & 0xF;
+              eon[eon_counter].picode[2] = (rds.rdsD >> 4) & 0xF;
+              eon[eon_counter].picode[3] = rds.rdsD & 0xF;
+              for (int j = 0; j < 4; j++) {
+                if (eon[eon_counter].picode[j] < 10) {
+                  eon[eon_counter].picode[j] += '0';                                            // Add ASCII offset for decimal digits
+                } else {
+                  eon[eon_counter].picode[j] += 'A' - 10;                                       // Add ASCII offset for hexadecimal letters A-F
+                }
+              }
+
+              eon[eon_counter].pi = rds.rdsD;                                                   // Store PI on next array
+              if (eon_counter < 20) eon_counter++;
+              eonIndex = eon_counter - 1;
+            } else {
+              eonIndex = i;
+            }
+
+            offset = rds.rdsB & 0x0F;  // Read offset
+
+            if (offset < 4 && eon[eonIndex].pi == rds.rdsD) {
+              eon_buffer[eonIndex][(offset * 2)  + 0] = rds.rdsC >> 8;                          // First character of segment
+              eon_buffer[eonIndex][(offset * 2)  + 1] = rds.rdsC & 0xFF;                        // Second character of segment
+            }
+
+            if (eon[eonIndex].pi == rds.rdsD) {                                                                                   // Last chars are received
+              RDScharConverter(eon_buffer[eonIndex], EONPStext[eonIndex], sizeof(EONPStext[eonIndex]) / sizeof(wchar_t), false);  // Convert 8 bit ASCII to 16 bit ASCII
+              String utf8String = convertToUTF8(EONPStext[eonIndex]);                         

@@ -1,0 +1,1120 @@
+#include "gui.h"
+#include "constants.h"
+#include "audiocues.h"
+#include "eibi.h"
+#include <WiFi.h>
+#include <Wire.h>
+#include <EEPROM.h>
+#include <cstring>
+#include "extras.h"
+
+// UTC offset of the clock: whole hours in NTPoffset, the minutes in NTPoffsetmin
+long NTPoffsetSeconds() {
+  long seconds = 3600L * abs(NTPoffset) + 60L * NTPoffsetmin;
+  return NTPoffset < 0 ? -seconds : seconds;
+}
+
+// +1, -3:30, +5:45
+String UTCoffsetText(long seconds) {
+  long minutes = abs(seconds) / 60;
+  String text = (seconds < 0 ? "-" : "+") + String(minutes / 60);
+  if (minutes % 60) text += ":" + String(minutes % 60);
+  return text;
+}
+
+// Off, On or On + morse
+static String AudioFeedbackText() {
+  return textUI(audiofeedback == AUDIO_MORSE ? 351 : audiofeedback ? 31 : 30);
+}
+
+extern mem presets[];
+bool setWiFiConnectParam = false;
+
+void doTheme() {  // SverTEF MOD: own colour themes, 14 = colours chosen by the user
+  switch (CurrentTheme) {
+    case 0:  // Мегатрон
+      PrimaryColor = 0xFD40;
+      PrimaryColorSmooth = 0x20A0;
+      SecondaryColor = 0x5DFF;
+      SecondaryColorSmooth = 0x08C4;
+      FrameColor = 0x69E0;
+      GreyoutColor = 0x39E7;
+      BackgroundColor = 0x0000;
+      ActiveColor = 0xFFFF;
+      ActiveColorSmooth = 0x2104;
+      FreqColor = 0xFDE5;
+      FreqColorSmooth = 0x20C0;
+      SignificantColor = 0xF985;
+      SignificantColorSmooth = 0x2020;
+      InsignificantColor = 0x3EEB;
+      InsignificantColorSmooth = 0x08E1;
+      StereoColor = 0xF9E7;
+      StereoColorSmooth = 0x2041;
+      RDSColor = 0xFDE5;
+      RDSColorSmooth = 0x20C0;
+      RDSDropoutColor = 0x72A2;
+      RDSDropoutColorSmooth = 0x0840;
+      BarSignificantColor = 0xF985;
+      BarInsignificantColor = 0x3EEB;
+      ModBarSignificantColor = 0xF985;
+      ModBarInsignificantColor = 0x3EEB;
+      BWAutoColor = 0x5DFF;
+      BWAutoColorSmooth = 0x08C4;
+      BatteryValueColor = 0x5DFF;
+      BatteryValueColorSmooth = 0x0000;
+      WifiColorLow = 0xFD40;
+      WifiColorHigh = 0x5DFF;
+      break;
+
+    case 1:  // Неон
+      PrimaryColor = 0xF95A;
+      PrimaryColorSmooth = 0x2025;
+      SecondaryColor = 0x073F;
+      SecondaryColorSmooth = 0x00E5;
+      FrameColor = 0x5811;
+      GreyoutColor = 0x39C9;
+      BackgroundColor = 0x0002;
+      ActiveColor = 0xF79F;
+      ActiveColorSmooth = 0x20E5;
+      FreqColor = 0x079F;
+      FreqColorSmooth = 0x00E5;
+      SignificantColor = 0xF94F;
+      SignificantColorSmooth = 0x2023;
+      InsignificantColor = 0x07F4;
+      InsignificantColorSmooth = 0x0104;
+      StereoColor = 0xF95A;
+      StereoColorSmooth = 0x2025;
+      RDSColor = 0xFADC;
+      RDSColorSmooth = 0x2065;
+      RDSDropoutColor = 0x714E;
+      RDSDropoutColorSmooth = 0x1023;
+      BarSignificantColor = 0xF94F;
+      BarInsignificantColor = 0x07F4;
+      ModBarSignificantColor = 0xF94F;
+      ModBarInsignificantColor = 0x07F4;
+      BWAutoColor = 0x073F;
+      BWAutoColorSmooth = 0x00E5;
+      BatteryValueColor = 0x073F;
+      BatteryValueColorSmooth = 0x0002;
+      WifiColorLow = 0xF95A;
+      WifiColorHigh = 0x073F;
+      break;
+
+    case 2:  // Океан
+      PrimaryColor = 0x06BF;
+      PrimaryColorSmooth = 0x0127;
+      SecondaryColor = 0x8E9F;
+      SecondaryColorSmooth = 0x1127;
+      FrameColor = 0x0231;
+      GreyoutColor = 0x322A;
+      BackgroundColor = 0x0064;
+      ActiveColor = 0xE7BF;
+      ActiveColorSmooth = 0x1947;
+      FreqColor = 0x7F5F;
+      FreqColorSmooth = 0x1147;
+      SignificantColor = 0xFACA;
+      SignificantColorSmooth = 0x20A5;
+      InsignificantColor = 0x0736;
+      InsignificantColorSmooth = 0x0146;
+      StereoColor = 0x06BF;
+      StereoColorSmooth = 0x0127;
+      RDSColor = 0x8F1F;
+      RDSColorSmooth = 0x1147;
+      RDSDropoutColor = 0x3B70;
+      RDSDropoutColorSmooth = 0x08C5;
+      BarSignificantColor = 0xFACA;
+      BarInsignificantColor = 0x0736;
+      ModBarSignificantColor = 0xFACA;
+      ModBarInsignificantColor = 0x0736;
+      BWAutoColor = 0x8E9F;
+      BWAutoColorSmooth = 0x1127;
+      BatteryValueColor = 0x8E9F;
+      BatteryValueColorSmooth = 0x0064;
+      WifiColorLow = 0x06BF;
+      WifiColorHigh = 0x8E9F;
+      break;
+
+    case 3:  // Закат
+      PrimaryColor = 0xFC05;
+      PrimaryColorSmooth = 0x38A2;
+      SecondaryColor = 0xFAD2;
+      SecondaryColorSmooth = 0x3884;
+      FrameColor = 0x7905;
+      GreyoutColor = 0x51E7;
+      BackgroundColor = 0x1821;
+      ActiveColor = 0xFF5A;
+      ActiveColorSmooth = 0x3925;
+      FreqColor = 0xFD48;
+      FreqColorSmooth = 0x38C2;
+      SignificantColor = 0xF988;
+      SignificantColorSmooth = 0x3862;
+      InsignificantColor = 0xFE47;
+      InsignificantColorSmooth = 0x38E2;
+      StereoColor = 0xFAD2;
+      StereoColorSmooth = 0x3884;
+      RDSColor = 0xFCAB;
+      RDSColorSmooth = 0x38C3;
+      RDSDropoutColor = 0x8226;
+      RDSDropoutColorSmooth = 0x2062;
+      BarSignificantColor = 0xF988;
+      BarInsignificantColor = 0xFE47;
+      ModBarSignificantColor = 0xF988;
+      ModBarInsignificantColor = 0xFE47;
+      BWAutoColor = 0xFAD2;
+      BWAutoColorSmooth = 0x3884;
+      BatteryValueColor = 0xFAD2;
+      BatteryValueColorSmooth = 0x1821;
+      WifiColorLow = 0xFC05;
+      WifiColorHigh = 0xFAD2;
+      break;
+
+    case 4:  // Лес
+      PrimaryColor = 0x97E8;
+      PrimaryColorSmooth = 0x1182;
+      SecondaryColor = 0xD750;
+      SecondaryColorSmooth = 0x1983;
+      FrameColor = 0x1AE4;
+      GreyoutColor = 0x3A67;
+      BackgroundColor = 0x00A1;
+      ActiveColor = 0xE7FA;
+      ActiveColorSmooth = 0x2184;
+      FreqColor = 0xAFEB;
+      FreqColorSmooth = 0x1982;
+      SignificantColor = 0xFB67;
+      SignificantColorSmooth = 0x2101;
+      InsignificantColor = 0x5F2B;
+      InsignificantColorSmooth = 0x0962;
+      StereoColor = 0xFE88;
+      StereoColorSmooth = 0x2162;
+      RDSColor = 0xB7EF;
+      RDSColorSmooth = 0x1982;
+      RDSDropoutColor = 0x53E7;
+      RDSDropoutColorSmooth = 0x0901;
+      BarSignificantColor = 0xFB67;
+      BarInsignificantColor = 0x5F2B;
+      ModBarSignificantColor = 0xFB67;
+      ModBarInsignificantColor = 0x5F2B;
+      BWAutoColor = 0xD750;
+      BWAutoColorSmooth = 0x1983;
+      BatteryValueColor = 0xD750;
+      BatteryValueColorSmooth = 0x00A1;
+      WifiColorLow = 0x97E8;
+      WifiColorHigh = 0xD750;
+      break;
+
+    case 5:  // Сталь
+      PrimaryColor = 0xE73E;
+      PrimaryColorSmooth = 0x2966;
+      SecondaryColor = 0x5D3F;
+      SecondaryColorSmooth = 0x1926;
+      FrameColor = 0x4A8B;
+      GreyoutColor = 0x4A6A;
+      BackgroundColor = 0x10A3;
+      ActiveColor = 0xFFFF;
+      ActiveColorSmooth = 0x3186;
+      FreqColor = 0xE73E;
+      FreqColorSmooth = 0x2966;
+      SignificantColor = 0xFA8A;
+      SignificantColorSmooth = 0x30E4;
+      InsignificantColor = 0x5E5F;
+      InsignificantColorSmooth = 0x1946;
+      StereoColor = 0x5D3F;
+      StereoColorSmooth = 0x1926;
+      RDSColor = 0xCE9C;
+      RDSColorSmooth = 0x2966;
+      RDSDropoutColor = 0x634E;
+      RDSDropoutColorSmooth = 0x18E4;
+      BarSignificantColor = 0xFA8A;
+      BarInsignificantColor = 0x5E5F;
+      ModBarSignificantColor = 0xFA8A;
+      ModBarInsignificantColor = 0x5E5F;
+      BWAutoColor = 0x5D3F;
+      BWAutoColorSmooth = 0x1926;
+      BatteryValueColor = 0x5D3F;
+      BatteryValueColorSmooth = 0x10A3;
+      WifiColorLow = 0xE73E;
+      WifiColorHigh = 0x5D3F;
+      break;
+
+    case 6:  // Ретро ЖКИ
+      PrimaryColor = 0xAFEF;
+      PrimaryColorSmooth = 0x21C3;
+      SecondaryColor = 0x7E6A;
+      SecondaryColorSmooth = 0x1982;
+      FrameColor = 0x3AE5;
+      GreyoutColor = 0x3A85;
+      BackgroundColor = 0x10E1;
+      ActiveColor = 0xC7B4;
+      ActiveColorSmooth = 0x29C3;
+      FreqColor = 0xBFF0;
+      FreqColorSmooth = 0x29C3;
+      SignificantColor = 0xFD47;
+      SignificantColorSmooth = 0x3162;
+      InsignificantColor = 0x7EEA;
+      InsignificantColorSmooth = 0x19A2;
+      StereoColor = 0xAFEF;
+      StereoColorSmooth = 0x21C3;
+      RDSColor = 0xAFEF;
+      RDSColorSmooth = 0x21C3;
+      RDSDropoutColor = 0x5C07;
+      RDSDropoutColorSmooth = 0x1942;
+      BarSignificantColor = 0xFD47;
+      BarInsignificantColor = 0x7EEA;
+      ModBarSignificantColor = 0xFD47;
+      ModBarInsignificantColor = 0x7EEA;
+      BWAutoColor = 0x7E6A;
+      BWAutoColorSmooth = 0x1982;
+      BatteryValueColor = 0x7E6A;
+      BatteryValueColorSmooth = 0x10E1;
+      WifiColorLow = 0xAFEF;
+      WifiColorHigh = 0x7E6A;
+      break;
+
+    case 7:  // Светлая
+      PrimaryColor = 0x090B;
+      PrimaryColorSmooth = 0xEF9E;
+      SecondaryColor = 0x1B37;
+      SecondaryColorSmooth = 0xEF9E;
+      FrameColor = 0x8474;
+      GreyoutColor = 0x9D15;
+      BackgroundColor = 0xEF9E;
+      ActiveColor = 0x0000;
+      ActiveColorSmooth = 0xEF9E;
+      FreqColor = 0x090B;
+      FreqColorSmooth = 0xEF9E;
+      SignificantColor = 0xD0E3;
+      SignificantColorSmooth = 0xEF9E;
+      InsignificantColor = 0x04A8;
+      InsignificantColorSmooth = 0xEF9E;
+      StereoColor = 0x090B;
+      StereoColorSmooth = 0xEF9E;
+      RDSColor = 0x090B;
+      RDSColorSmooth = 0xEF9E;
+      RDSDropoutColor = 0x8CB6;
+      RDSDropoutColorSmooth = 0xEF9E;
+      BarSignificantColor = 0xD0E3;
+      BarInsignificantColor = 0x04A8;
+      ModBarSignificantColor = 0xD0E3;
+      ModBarInsignificantColor = 0x04A8;
+      BWAutoColor = 0x1B37;
+      BWAutoColorSmooth = 0xEF9E;
+      BatteryValueColor = 0x1B37;
+      BatteryValueColorSmooth = 0xEF9E;
+      WifiColorLow = 0x090B;
+      WifiColorHigh = 0x1B37;
+      break;
+
+    case 8:  // Аврора
+      PrimaryColor = 0x07F5;
+      PrimaryColorSmooth = 0x0144;
+      SecondaryColor = 0xBBFF;
+      SecondaryColorSmooth = 0x18A5;
+      FrameColor = 0x02AB;
+      GreyoutColor = 0x3208;
+      BackgroundColor = 0x0041;
+      ActiveColor = 0xE7FE;
+      ActiveColorSmooth = 0x1945;
+      FreqColor = 0x5FF9;
+      FreqColorSmooth = 0x0944;
+      SignificantColor = 0xFA92;
+      SignificantColorSmooth = 0x2084;
+      InsignificantColor = 0x0732;
+      InsignificantColorSmooth = 0x0124;
+      StereoColor = 0xBBFF;
+      StereoColorSmooth = 0x18A5;
+      RDSColor = 0x7FFA;
+      RDSColorSmooth = 0x1144;
+      RDSDropoutColor = 0x33AC;
+      RDSDropoutColorSmooth = 0x00A3;
+      BarSignificantColor = 0xFA92;
+      BarInsignificantColor = 0x0732;
+      ModBarSignificantColor = 0xFA92;
+      ModBarInsignificantColor = 0x0732;
+      BWAutoColor = 0xBBFF;
+      BWAutoColorSmooth = 0x18A5;
+      BatteryValueColor = 0xBBFF;
+      BatteryValueColorSmooth = 0x0041;
+      WifiColorLow = 0x07F5;
+      WifiColorHigh = 0xBBFF;
+      break;
+
+    case 9:  // Рубин
+      PrimaryColor = 0xF949;
+      PrimaryColorSmooth = 0x2021;
+      SecondaryColor = 0xFE4A;
+      SecondaryColorSmooth = 0x20C1;
+      FrameColor = 0x6843;
+      GreyoutColor = 0x39C7;
+      BackgroundColor = 0x0000;
+      ActiveColor = 0xFF9E;
+      ActiveColorSmooth = 0x20E3;
+      FreqColor = 0xFA2C;
+      FreqColorSmooth = 0x2041;
+      SignificantColor = 0xF949;
+      SignificantColorSmooth = 0x2021;
+      InsignificantColor = 0xFE4A;
+      InsignificantColorSmooth = 0x20C1;
+      StereoColor = 0xFE4A;
+      StereoColorSmooth = 0x20C1;
+      RDSColor = 0xFACD;
+      RDSColorSmooth = 0x2061;
+      RDSDropoutColor = 0x7146;
+      RDSDropoutColorSmooth = 0x0820;
+      BarSignificantColor = 0xF949;
+      BarInsignificantColor = 0xFE4A;
+      ModBarSignificantColor = 0xF949;
+      ModBarInsignificantColor = 0xFE4A;
+      BWAutoColor = 0xFE4A;
+      BWAutoColorSmooth = 0x20C1;
+      BatteryValueColor = 0xFE4A;
+      BatteryValueColorSmooth = 0x0000;
+      WifiColorLow = 0xF949;
+      WifiColorHigh = 0xFE4A;
+      break;
+
+    case 10:  // Космос
+      PrimaryColor = 0xC57F;
+      PrimaryColorSmooth = 0x18C6;
+      SecondaryColor = 0xFFD9;
+      SecondaryColorSmooth = 0x2125;
+      FrameColor = 0x316F;
+      GreyoutColor = 0x39E9;
+      BackgroundColor = 0x0022;
+      ActiveColor = 0xF79F;
+      ActiveColorSmooth = 0x2126;
+      FreqColor = 0xD65F;
+      FreqColorSmooth = 0x20E6;
+      SignificantColor = 0xFB74;
+      SignificantColorSmooth = 0x2085;
+      InsignificantColor = 0x7E5F;
+      InsignificantColorSmooth = 0x10E6;
+      StereoColor = 0xFFD9;
+      StereoColorSmooth = 0x2125;
+      RDSColor = 0xCDFF;
+      RDSColorSmooth = 0x18E6;
+      RDSDropoutColor = 0x5ACF;
+      RDSDropoutColorSmooth = 0x1084;
+      BarSignificantColor = 0xFB74;
+      BarInsignificantColor = 0x7E5F;
+      ModBarSignificantColor = 0xFB74;
+      ModBarInsignificantColor = 0x7E5F;
+      BWAutoColor = 0xFFD9;
+      BWAutoColorSmooth = 0x2125;
+      BatteryValueColor = 0xFFD9;
+      BatteryValueColorSmooth = 0x0022;
+      WifiColorLow = 0xC57F;
+      WifiColorHigh = 0xFFD9;
+      break;
+
+    case 11:  // Малахит
+      PrimaryColor = 0x0752;
+      PrimaryColorSmooth = 0x0184;
+      SecondaryColor = 0xAFFC;
+      SecondaryColorSmooth = 0x11A5;
+      FrameColor = 0x02E9;
+      GreyoutColor = 0x3268;
+      BackgroundColor = 0x00A2;
+      ActiveColor = 0xDFFE;
+      ActiveColorSmooth = 0x19A5;
+      FreqColor = 0x3FF6;
+      FreqColorSmooth = 0x09A4;
+      SignificantColor = 0xFB6A;
+      SignificantColorSmooth = 0x2103;
+      InsignificantColor = 0x06F1;
+      InsignificantColorSmooth = 0x0184;
+      StereoColor = 0xAFFC;
+      StereoColorSmooth = 0x11A5;
+      RDSColor = 0x67F9;
+      RDSColorSmooth = 0x09A5;
+      RDSDropoutColor = 0x2BEC;
+      RDSDropoutColorSmooth = 0x0123;
+      BarSignificantColor = 0xFB6A;
+      BarInsignificantColor = 0x06F1;
+      ModBarSignificantColor = 0xFB6A;
+      ModBarInsignificantColor = 0x06F1;
+      BWAutoColor = 0xAFFC;
+      BWAutoColorSmooth = 0x11A5;
+      BatteryValueColor = 0xAFFC;
+      BatteryValueColorSmooth = 0x00A2;
+      WifiColorLow = 0x0752;
+      WifiColorHigh = 0xAFFC;
+      break;
+
+    case 12:  // Кофе
+      PrimaryColor = 0xF651;
+      PrimaryColorSmooth = 0x3143;
+      SecondaryColor = 0xCC8A;
+      SecondaryColorSmooth = 0x3102;
+      FrameColor = 0x59E4;
+      GreyoutColor = 0x5227;
+      BackgroundColor = 0x1881;
+      ActiveColor = 0xFF9B;
+      ActiveColorSmooth = 0x3964;
+      FreqColor = 0xF694;
+      FreqColorSmooth = 0x3143;
+      SignificantColor = 0xE2C7;
+      SignificantColorSmooth = 0x30C1;
+      InsignificantColor = 0xBE4B;
+      InsignificantColorSmooth = 0x2942;
+      StereoColor = 0xCC8A;
+      StereoColorSmooth = 0x3102;
+      RDSColor = 0xF651;
+      RDSColorSmooth = 0x3143;
+      RDSDropoutColor = 0x7B08;
+      RDSDropoutColorSmooth = 0x20C2;
+      BarSignificantColor = 0xE2C7;
+      BarInsignificantColor = 0xBE4B;
+      ModBarSignificantColor = 0xE2C7;
+      ModBarInsignificantColor = 0xBE4B;
+      BWAutoColor = 0xCC8A;
+      BWAutoColorSmooth = 0x3102;
+      BatteryValueColor = 0xCC8A;
+      BatteryValueColorSmooth = 0x1881;
+      WifiColorLow = 0xF651;
+      WifiColorHigh = 0xCC8A;
+      break;
+
+    case 13:  // Арктика
+      PrimaryColor = 0xB73F;
+      PrimaryColorSmooth = 0x2167;
+      SecondaryColor = 0xFFFF;
+      SecondaryColorSmooth = 0x2987;
+      FrameColor = 0x3B30;
+      GreyoutColor = 0x424A;
+      BackgroundColor = 0x0883;
+      ActiveColor = 0xEFBF;
+      ActiveColorSmooth = 0x2187;
+      FreqColor = 0xCF9F;
+      FreqColorSmooth = 0x2167;
+      SignificantColor = 0xFB2C;
+      SignificantColorSmooth = 0x28E4;
+      InsignificantColor = 0x7EFF;
+      InsignificantColorSmooth = 0x1967;
+      StereoColor = 0xB73F;
+      StereoColorSmooth = 0x2167;
+      RDSColor = 0xBF5F;
+      RDSColorSmooth = 0x2167;
+      RDSDropoutColor = 0x5BB0;
+      RDSDropoutColorSmooth = 0x10E5;
+      BarSignificantColor = 0xFB2C;
+      BarInsignificantColor = 0x7EFF;
+      ModBarSignificantColor = 0xFB2C;
+      ModBarInsignificantColor = 0x7EFF;
+      BWAutoColor = 0xFFFF;
+      BWAutoColorSmooth = 0x2987;
+      BatteryValueColor = 0xFFFF;
+      BatteryValueColorSmooth = 0x0883;
+      WifiColorLow = 0xB73F;
+      WifiColorHigh = 0xFFFF;
+      break;
+
+    case 14:  // Своя (own colours, mod page "Своя тема")
+      extrasCustomTheme();
+      break;
+
+    case 15:  // Queer
+      PrimaryColor = Cherry;
+      PrimaryColorSmooth = CherrySmooth;
+      SecondaryColor = Crimson;
+      SecondaryColorSmooth = CrimsonSmooth;
+      FrameColor = Electric;
+      GreyoutColor = CoralSmooth;
+      BackgroundColor = MaroonSmooth;
+      ActiveColor = White;
+      ActiveColorSmooth = WhiteSmooth;
+      FreqColor = Cherry;
+      FreqColorSmooth = CherrySmooth;
+      SignificantColor = Red;
+      SignificantColorSmooth = RedSmooth;
+      InsignificantColor = Violet;
+      InsignificantColorSmooth = VioletSmooth;
+      StereoColor = Cherry;
+      RDSColor = Coral;
+      RDSColorSmooth = CoralSmooth;
+      RDSDropoutColor = Logan;
+      RDSDropoutColorSmooth = LoganSmooth;
+      BarSignificantColor = Yolk;
+      BarInsignificantColor = Cherry;
+      ModBarSignificantColor = Red;
+      ModBarInsignificantColor = Purple;
+      BWAutoColor = Violet;
+      BWAutoColorSmooth = VioletSmooth;
+      BatteryValueColor = Purple;
+      BatteryValueColorSmooth = PurpleSmooth;
+      WifiColorLow = PrimaryColor;
+      WifiColorHigh = SecondaryColor;
+      break;
+
+    case 16:  // GoldBrite
+      PrimaryColor = Yellow;
+      PrimaryColorSmooth = YellowSmooth;
+      SecondaryColor = Skyblue;
+      SecondaryColorSmooth = SkyblueSmooth;
+      FrameColor = Blue;
+      GreyoutColor = BlackOlive;
+      BackgroundColor = Black;
+      ActiveColor = White;
+      ActiveColorSmooth = WhiteSmooth;
+      FreqColor = White;
+      FreqColorSmooth = WhiteSmooth;
+      SignificantColor = Red;
+      SignificantColorSmooth = RedSmooth;
+      InsignificantColor = Ocean;
+      InsignificantColorSmooth = OceanSmooth;
+      StereoColor = Red;
+      RDSColor = Yellow;
+      RDSColorSmooth = YellowSmooth;
+      RDSDropoutColor = Teal;
+      RDSDropoutColorSmooth = TealSmooth;
+      BarSignificantColor = Red;
+      BarInsignificantColor = Green;
+      ModBarSignificantColor = Cherry;
+      ModBarInsignificantColor = Blue;
+      BWAutoColor = Teal;
+      BWAutoColorSmooth = TealSmooth;
+      BatteryValueColor = Teal;
+      BatteryValueColorSmooth = Black;
+      WifiColorLow = PrimaryColor;
+      WifiColorHigh = SecondaryColor;
+      break;
+
+    case 17:  // Bubblegum
+      PrimaryColor = Cyan;
+      PrimaryColorSmooth = CyanSmooth;
+      SecondaryColor = Cherry;
+      SecondaryColorSmooth = CherrySmooth;
+      FrameColor = Electric;
+      GreyoutColor = Meteorite;
+      BackgroundColor = EerieBlack;
+      ActiveColor = White;
+      ActiveColorSmooth = WhiteSmooth;
+      FreqColor = Pink;
+      FreqColorSmooth = PinkSmooth;
+      SignificantColor = Cherry;
+      SignificantColorSmooth = CherrySmooth;
+      InsignificantColor = Cyan;
+      InsignificantColorSmooth = CyanSmooth;
+      StereoColor = Cherry;
+      RDSColor = Teal;
+      RDSColorSmooth = TealSmooth;
+      RDSDropoutColor = Logan;
+      RDSDropoutColorSmooth = LoganSmooth;
+      BarSignificantColor = Violet;
+      BarInsignificantColor = Teal;
+      ModBarSignificantColor = Purple;
+      ModBarInsignificantColor = Pink;
+      BWAutoColor = Violet;
+      BWAutoColorSmooth = VioletSmooth;
+      BatteryValueColor = Turquoise;
+      BatteryValueColorSmooth = CyanDarkSmooth;
+      WifiColorLow = Turquoise;
+      WifiColorHigh = Pink;
+      break;
+    case 18:  // Aurora
+      PrimaryColor = Teal;
+      PrimaryColorSmooth = TealSmooth;
+      SecondaryColor = Purple;
+      SecondaryColorSmooth = PurpleSmooth;
+      FrameColor = CyanFrame;
+      GreyoutColor = PaleGrey;
+      BackgroundColor = Black;
+      FreqColor = PrimaryColor;
+      FreqColorSmooth = PrimaryColorSmooth;
+      ActiveColor = White;
+      ActiveColorSmooth = WhiteSmooth;
+      SignificantColor = Red;
+      SignificantColorSmooth = RedSmooth;
+      InsignificantColor = Green;
+      InsignificantColorSmooth = GreenSmooth;
+      StereoColor = SecondaryColor;
+      RDSColor = PrimaryColor;
+      RDSColorSmooth = PrimaryColorSmooth;
+      RDSDropoutColor = CyanDark;
+      RDSDropoutColorSmooth = CyanDarkSmooth;
+      BarSignificantColor = SecondaryColor;
+      BarInsignificantColor = PrimaryColor;
+      ModBarSignificantColor = SecondaryColor;
+      ModBarInsignificantColor = PrimaryColor;
+      BWAutoColor = SecondaryColor;
+      BWAutoColorSmooth = SecondaryColorSmooth;
+      BatteryValueColor = PrimaryColor;
+      BatteryValueColorSmooth = PrimaryColorSmooth;
+      WifiColorLow = PrimaryColor;
+      WifiColorHigh = SecondaryColor;
+      break;
+    case 19:  // Ember
+      PrimaryColor = Coral;
+      PrimaryColorSmooth = CoralSmooth;
+      SecondaryColor = Skyblue;
+      SecondaryColorSmooth = SkyblueSmooth;
+      FrameColor = Chocolate;
+      GreyoutColor = PaleGrey;
+      BackgroundColor = Black;
+      FreqColor = PrimaryColor;
+      FreqColorSmooth = PrimaryColorSmooth;
+      ActiveColor = White;
+      ActiveColorSmooth = WhiteSmooth;
+      SignificantColor = Red;
+      SignificantColorSmooth = RedSmooth;
+      InsignificantColor = Green;
+      InsignificantColorSmooth = GreenSmooth;
+      StereoColor = SecondaryColor;
+      RDSColor = PrimaryColor;
+      RDSColorSmooth = PrimaryColorSmooth;
+      RDSDropoutColor = Copper;
+      RDSDropoutColorSmooth = CopperSmooth;
+      BarSignificantColor = SecondaryColor;
+      BarInsignificantColor = PrimaryColor;
+      ModBarSignificantColor = SecondaryColor;
+      ModBarInsignificantColor = PrimaryColor;
+      BWAutoColor = SecondaryColor;
+      BWAutoColorSmooth = SecondaryColorSmooth;
+      BatteryValueColor = PrimaryColor;
+      BatteryValueColorSmooth = PrimaryColorSmooth;
+      WifiColorLow = PrimaryColor;
+      WifiColorHigh = SecondaryColor;
+      break;
+    case 20:  // Glacier
+      PrimaryColor = Skyblue;
+      PrimaryColorSmooth = SkyblueSmooth;
+      SecondaryColor = Teal;
+      SecondaryColorSmooth = TealSmooth;
+      FrameColor = Cornblue;
+      GreyoutColor = PaleGrey;
+      BackgroundColor = Black;
+      FreqColor = PrimaryColor;
+      FreqColorSmooth = PrimaryColorSmooth;
+      ActiveColor = White;
+      ActiveColorSmooth = WhiteSmooth;
+      SignificantColor = Red;
+      SignificantColorSmooth = RedSmooth;
+      InsignificantColor = Green;
+      InsignificantColorSmooth = GreenSmooth;
+      StereoColor = SecondaryColor;
+      RDSColor = PrimaryColor;
+      RDSColorSmooth = PrimaryColorSmooth;
+      RDSDropoutColor = Cove;
+      RDSDropoutColorSmooth = CoveSmooth;
+      BarSignificantColor = SecondaryColor;
+      BarInsignificantColor = PrimaryColor;
+      ModBarSignificantColor = SecondaryColor;
+      ModBarInsignificantColor = PrimaryColor;
+      BWAutoColor = SecondaryColor;
+      BWAutoColorSmooth = SecondaryColorSmooth;
+      BatteryValueColor = PrimaryColor;
+      BatteryValueColorSmooth = PrimaryColorSmooth;
+      WifiColorLow = PrimaryColor;
+      WifiColorHigh = SecondaryColor;
+      break;
+    case 21:  // Новый год: тёмная зимняя ночь, лёд, ёлка и сдержанные красно-золотые акценты
+      PrimaryColor = 0x87FF;
+      PrimaryColorSmooth = 0x080F;
+      SecondaryColor = 0xFD20;
+      SecondaryColorSmooth = 0x080F;
+      FrameColor = 0x324F;
+      GreyoutColor = 0x4A69;
+      BackgroundColor = 0x080F;
+      ActiveColor = 0xFFFF;
+      ActiveColorSmooth = 0x080F;
+      FreqColor = 0xFFE0;
+      FreqColorSmooth = 0x080F;
+      SignificantColor = 0xF800;
+      SignificantColorSmooth = 0x080F;
+      InsignificantColor = 0x07E0;
+      InsignificantColorSmooth = 0x080F;
+      StereoColor = 0xFD20;
+      StereoColorSmooth = 0x080F;
+      RDSColor = 0x87FF;
+      RDSColorSmooth = 0x080F;
+      RDSDropoutColor = 0x4A69;
+      RDSDropoutColorSmooth = 0x080F;
+      BarSignificantColor = 0xF800;
+      BarInsignificantColor = 0x07E0;
+      ModBarSignificantColor = 0xFD20;
+      ModBarInsignificantColor = 0x87FF;
+      BWAutoColor = 0x87FF;
+      BWAutoColorSmooth = 0x080F;
+      BatteryValueColor = 0xFD20;
+      BatteryValueColorSmooth = 0x080F;
+      WifiColorLow = 0xF800;
+      WifiColorHigh = 0x87FF;
+      break;
+  }
+  // These indicators are drawn on a plain background; never retain another theme's smooth colour.
+  StereoColorSmooth = BackgroundColor;
+  BatteryValueColorSmooth = BackgroundColor;
+  extrasApplyNightPalette();             // DP-666 RU: night mode overrides the theme
+}
+
+void BuildRDSStatScreen() {
+  msLayout = false;                          // SverTEF MOD v1.4
+  // Only build screen if not already active
+  if (!rdsstatscreen) {
+    // Set page flags
+    afscreen      = false;
+    advancedRDS   = false;
+    rdsstatscreen = true;
+
+    // --- Draw frame and static lines ---
+    tft.fillScreen(BackgroundColor);
+    tft.drawRect(0, 0, 320, 240, FrameColor);
+    tft.drawLine(0, 30, 320, 30, FrameColor);
+    tft.drawLine(0, 218, 320, 218, FrameColor);
+    tft.drawLine(30, 30, 30, 0, FrameColor);
+    tft.drawLine(66, 30, 66, 0, FrameColor);
+    tft.drawLine(105, 30, 105, 0, FrameColor);
+    tft.drawLine(162, 30, 162, 0, FrameColor);
+    tft.drawLine(248, 30, 248, 0, FrameColor);
+    tft.drawLine(0, 50, 320, 50, FrameColor);
+    tft.drawLine(80, 50, 80, 218, FrameColor);
+    tft.drawLine(160, 50, 160, 218, FrameColor);
+    tft.drawLine(240, 50, 240, 218, FrameColor);
+
+    // --- Column headers ---
+    tftPrint(ALEFT, "kHz", 205, 4, ActiveColor, ActiveColorSmooth, 28);
+
+    // --- Labels above packet columns ---
+    tftPrint(ALEFT, "ERRORS", 3, 34, ActiveColor, ActiveColorSmooth, 16);
+    tftPrint(ALEFT, "A:", 66, 34, ActiveColor, ActiveColorSmooth, 16);
+    tftPrint(ALEFT, "B:", 104, 34, ActiveColor, ActiveColorSmooth, 16);
+    tftPrint(ALEFT, "C:", 142, 34, ActiveColor, ActiveColorSmooth, 16);
+    tftPrint(ALEFT, "D:", 180, 34, ActiveColor, ActiveColorSmooth, 16);
+    tftPrint(ALEFT, "BER", 250, 34, ActiveColor, ActiveColorSmooth, 16);
+
+    // --- Group labels setup ---
+    const uint16_t xcol[4] = {10, 90, 170, 250};       // column X positions
+    const uint16_t rowY[8] = {56, 76, 96, 116, 136, 156, 176, 196}; // row Y positions
+
+    // Labels for each group (A/B)
+    const char* const groups[16][2] = {
+      {"0A", "0B"}, {"1A", "1B"}, {"2A", "2B"}, {"3A", "3B"},
+      {"4A", "4B"}, {"5A", "5B"}, {"6A", "6B"}, {"7A", "7B"},
+      {"8A", "8B"}, {"9A", "9B"}, {"10A", "10B"}, {"11A", "11B"},
+      {"12A", "12B"}, {"13A", "13B"}, {"14A", "14B"}, {"15A", "15B"}
+    };
+
+    // --- Draw group labels in columns with correct Y positions ---
+    for (uint8_t col = 0; col < 4; col++) {      // 4 columns
+      for (uint8_t row = 0; row < 4; row++) {    // 4 groups per column
+        uint8_t g = col * 4 + row;               // group index 0..15
+        tftPrint(ALEFT, groups[g][0], xcol[col], rowY[row * 2], ActiveColor, ActiveColorSmooth, 16);   // A
+        tftPrint(ALEFT, groups[g][1], xcol[col], rowY[row * 2 + 1], ActiveColor, ActiveColorSmooth, 16); // B
+      }
+    }
+
+    // --- Draw 0.0 % in four columns ---
+    const uint16_t pctX[4] = {70, 150, 230, 310};
+    for (uint8_t c = 0; c < 4; c++) {
+      for (uint8_t y = 56; y < 216; y += 20) {
+        tftPrint(ARIGHT, "0.0", pctX[c] - 10, y, GreyoutColor, BackgroundColor, 16); // placeholder value
+        tftPrint(ACENTER, "%", pctX[c], y, GreyoutColor, BackgroundColor, 16);
+      }
+    }
+
+    // --- Reset stored states ---
+    RDSstatusold      = !RDSstatusold;
+    Stereostatusold   = false;
+    BWreset           = true;
+    berPercentold     = 255;
+    rssiold           = 2000;
+    batteryold        = 255; // SverTEF: force a redraw (6 is a real reading)
+    batteryVold       = 0;
+    vPerold           = 0;
+    rds_clockold      = "";
+    dropout           = false;
+    rdsreset          = true;
+
+    // --- Clear previous RDS block counters ---
+    for (int x = 0; x < 33; x++) {
+      processed_rdsblocksold[x] = 0;
+      blockcounterold[x]       = 0;
+    }
+  }
+}
+
+
+void BuildAFScreen() {
+  if (!afscreen) {
+    afhome = 0;                                                                                 // A fresh visit starts from the tuned frequency
+    afhomeclear = false;
+  }
+  msLayout = false;                          // SverTEF MOD v1.4
+  if (!afscreen && RDSstatus && ConverterSet == 0) {  // AF quality check is meaningless behind a converter
+    tft.drawRoundRect(20, 30, 274, 170, 5, ActiveColor);
+    tft.fillRoundRect(22, 32, 270, 166, 5, BackgroundColor);
+    tftPrint(ACENTER, textUI(34), 155, 98, ActiveColor, ActiveColorSmooth, 28);
+    radio.TestAFEON();
+  }
+  afscreen = true;
+  advancedRDS = false;
+  rdsstatscreen = false;
+
+  tft.fillScreen(BackgroundColor);
+  tft.drawRect(0, 0, 320, 240, FrameColor);
+  tft.drawLine(0, 30, 320, 30, FrameColor);
+  tft.drawLine(0, 199, 320, 199, FrameColor);
+  tft.drawLine(0, 218, 320, 218, FrameColor);
+  tft.drawLine(30, 30, 30, 0, FrameColor);
+  tft.drawLine(66, 30, 66, 0, FrameColor);
+  tft.drawLine(105, 30, 105, 0, FrameColor);
+  tft.drawLine(162, 30, 162, 0, FrameColor);
+  tft.drawLine(248, 30, 248, 0, FrameColor);
+  tftPrint(ALEFT, "kHz", 205, 4, ActiveColor, ActiveColorSmooth, 28);
+  tftPrint(ACENTER, textUI(33), 160, 222, ActiveColor, ActiveColorSmooth, 16);
+  if (afpagenr == 1) {
+    if (!radio.rds.hasAF) tftPrint(ALEFT, textUI(87), 6, 48, PrimaryColor, PrimaryColorSmooth, 16);
+  } else if (afpagenr == 2) {
+    if (!radio.rds.hasEON) tftPrint(ALEFT, textUI(88), 6, 48, PrimaryColor, PrimaryColorSmooth, 16);
+  }
+  RDSstatusold = !RDSstatusold;
+  ShowFreq(0);
+  Stereostatusold = false;
+  haseonold = false;
+  hasafold = false;
+  BWreset = true;
+  SStatusold = 2000;
+  rssiold = 2000;
+  batteryold = 255;   // SverTEF: 6 is a real reading (0..20), the value was then not redrawn
+  batteryVold = -100;
+  vPerold = -100;
+  af_counterold = 254;
+  afmethodBold = false;
+  PIold = " ";
+  PSold = " ";
+  rds_clockold = "";
+  dropout = false;
+  rdsreset = true;
+  xPos = 0;
+  xPos2 = 0;
+  xPos3 = 0;
+  xPos4 = 0;
+  xPos5 = 0;
+  for (byte i = 0; i < 20; i++) {
+    mappedfreqold[i] = 0;
+    mappedfreqold2[i] = 0;
+    mappedfreqold3[i] = 0;
+    eonpsold[i] = "";
+    eonptyold[i] = 254;
+  }
+  afcursor = 0;
+  eonmapshown = false;
+  AFCursorReset();                                                                              // Screen was cleared, so nothing is drawn
+  EONRowsReset();
+  ShowAFHome();
+  for (byte i = 0; i < 20; i++) std::memset(eonpicodeold[i], '\0', sizeof(eonpicodeold[i]));
+
+  if (afpagenr == 1 && radio.rds.hasDABAF && radio.rds.dabaffreq != 0) tftPrint(ARIGHT, "DAB: " + String(radio.rds.dabafchannel) + " (" + String(radio.rds.dabafeid) + ")", 166, 32, SecondaryColor, SecondaryColorSmooth, 16);
+
+}
+
+void ShowOneLine(byte position, byte item, bool selected) {
+  uiMenuBg(FullLineSprite, -8, -(position + 2));
+
+  if (selected) {
+    uiSelector(FullLineSprite, 0, 0);
+  }
+
+  int setupLabel = extrasIsModPage(menupage) ? 0 : SetupMenuLabel(menupage, item);
+  if (setupLabel) {
+    FullLineSprite.setTextDatum(TL_DATUM);
+    FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+    FullLineSprite.drawString(FitSetupText(removeNewline(textUI(setupLabel)), 284 - FullLineSprite.textWidth(SetupMenuValue(menupage, item))), 6, 2);
+    FullLineSprite.setTextDatum(TR_DATUM);
+    FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+    FullLineSprite.drawString(SetupMenuValue(menupage, item), 298, 2);
+    FullLineSprite.pushSprite(8, 2 + position);
+    return;
+  }
+  if (extrasIsModPage(menupage)) extrasDrawLine(item);
+  else switch (item) {
+    case 0:
+      switch (menupage) {
+        case INDEX:
+          FullLineSprite.setTextDatum(TC_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(177)), 152, 2);
+          break;
+
+        case AUDIOSETTINGS:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(20)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString("dB", 298, 2);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          FullLineSprite.drawString((VolSet > 0 ? "+" : "") + String(VolSet, DEC), 258, 2);
+          break;
+
+        case DISPLAYSETTINGS:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(39)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          FullLineSprite.drawString(textUI(0), 298, 2);
+          break;
+
+        case RDSSETTINGS:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(38)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+
+          switch (showrdserrors) {
+            case 0: FullLineSprite.drawString(textUI(30), 298, 2); break;
+            case 1: FullLineSprite.drawString(textUI(200), 298, 2); break;
+            case 2: FullLineSprite.drawString(textUI(201), 298, 2); break;
+          }
+          break;
+
+        case FMSETTINGS:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(21)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString("MHz", 298, 2);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          FullLineSprite.drawString(String(ConverterSet, DEC), 258, 2);
+          break;
+
+        case AMSETTINGS:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(44)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          FullLineSprite.drawString((softmuteam ? textUI(31) : textUI(30)), 298, 2);
+          break;
+
+        case CONNECTIVITY:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(5)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          FullLineSprite.drawString((USBmode ? "RDS Spy" : "XDRGTK"), 298, 2);
+          break;
+
+        case DXMODE:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(212)), 6, 2);
+          break;
+
+        case AUTOMEM:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(269)), 6, 2);
+          break;
+      }
+      break;
+
+    case 1:
+      switch (menupage) {
+        case INDEX:
+          FullLineSprite.setTextDatum(TC_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(178)), 152, 2);
+          break;
+
+        case MAINSETTINGS:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(107)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          FullLineSprite.drawString((touchrotating ? textUI(31) : textUI(30)), 298, 2);
+          break;
+
+        case AUDIOSETTINGS:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(45)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          FullLineSprite.drawString(AudioFeedbackText(), 298, 2);
+          break;
+
+        case DISPLAYSETTINGS:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(29)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          FullLineSprite.drawString(String(ContrastSet, DEC), 258, 2);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString("%", 298, 2);
+          break;
+
+        case RDSSETTINGS:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(356)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          FullLineSprite.drawString((eontaswitch ? textUI(31) : textUI(30)), 298, 2);
+          break;
+
+        case FMSETTINGS:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(22)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString("MHz", 298, 2);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          FullLineSprite.drawString(String(LowEdgeSet / 10 + ConverterSet, DEC) + "." + String(LowEdgeSet % 10 + ConverterSet, DEC), 258, 2);
+          break;
+
+        case AMSETTINGS:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(64)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          if (amnb != 0) FullLineSprite.drawString(String(amnb, DEC), 258, 2);
+          if (amnb != 0) FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString((amnb != 0 ? "%" : textUI(30)), 298, 2);
+          break;
+
+        case CONNECTIVITY:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(51) + (wifi && WiFi.status() == WL_CONNECTED ? " IP: " + String(WiFi.localIP().toString()) : "")), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          FullLineSprite.drawString((wifi ? textUI(31) : textUI(30)), 298, 2);
+          break;
+
+        case DXMODE:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(209)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DATUM);
+          FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+          FullLineSprite.drawString(String(scanstart + 1, DEC), 298, 2);
+          break;
+
+        case AUTOMEM:
+          FullLineSprite.setTextDatum(TL_DATUM);
+          FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+          FullLineSprite.drawString(removeNewline(textUI(264)), 6, 2);
+
+          FullLineSprite.setTextDatum(TR_DAT

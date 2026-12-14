@@ -1,0 +1,1156 @@
+       memorypos++;
+        if (memorypos > scanstop) memorypos = scanstart;
+        while (IsStationEmpty() || (presets[memorypos].band != BAND_FM && presets[memorypos].band != BAND_OIRT)) {
+          memorypos++;
+          if (memorypos > scanstop) {
+            memorypos = scanstart;
+            break;
+          }
+        }
+        doLog();
+        if (memorypos == scanstart) rabbitearssend();
+        DoMemoryPosTune();
+        radio.clearRDS(fullsearchrds);
+        autologged = false;
+        ShowMemoryPos();
+      } else {
+        doLog();
+        TuneUp();
+        autologged = false;
+        ShowFreq(0);
+        if (XDRGTKUSB || XDRGTKTCP) DataPrint("T" + String((frequency + ConverterSet * 100) * 10) + "\n");
+      }
+      scantimer = millis();
+      initdxscan = false;
+    } else {
+      if (scanmute && scanholdonsignal) {
+        radio.setUnMute();
+        SQ = false;
+        if (!screenmute) drawIcon(249, 4, Speaker, 28, 24, GreyoutColor);
+      }
+    }
+
+    if (millis() >= flashingtimer + 500) {
+      flashing = !flashing;
+      if (flashing) {
+        tft.fillRoundRect(2, 80, 40, 18, 2, SecondaryColor);
+        tftPrint(ACENTER, "MEM", 22, 82, BackgroundColor, SecondaryColor, 16);
+      } else {
+        tft.fillRoundRect(2, 80, 40, 18, 2, GreyoutColor);
+        tftPrint(ACENTER, "MEM", 22, 82, BackgroundColor, GreyoutColor, 16);
+      }
+      flashingtimer = millis();
+    }
+
+    if (!scanholdflag) delay(100);
+    radio.getStatus(SStatus, USN, WAM, OStatus, BW, MStatus, CN);
+
+    if (RabbitearsUser.length() && RabbitearsPassword.length() && radio.rds.region != 0 && radio.rds.correctPI != 0 && frequency >= 8810 && frequency <= 10790 && !(frequency % 10) && ((frequency / 10) % 2)) {
+      byte i = (frequency / 10 - 881) / 2;
+      if (!rabbitearspi[i]) {
+        rabbitearspi[i] = radio.rds.correctPI;
+
+        const time_t epoch = rtc.getEpoch() + rtc.offset;
+        strftime(rabbitearstime[i], 21, "%FT%TZ", localtime(&epoch));
+      }
+    }
+
+    if (!initdxscan) {
+      switch (scancancel) {
+        case CORRECTPI:
+          if (RDSstatus && radio.rds.correctPI != 0) cancelDXScan();
+          break;
+        case SIGNAL:
+          if ((USN < fmscansens * 30) && (WAM < 230) && (OStatus < 80 && OStatus > -80) && (Squelch < SStatus || Squelch == 920)) cancelDXScan();
+          break;
+      }
+    }
+  }
+
+  if (millis() >= tuningtimer + 200) rdsflagreset = false;
+
+  if (millis() >= tuningtimer + 2000) {
+    if (store) {
+      StoreFrequency();
+      store = false;
+      MorseFrequency(false);
+    }
+  }
+
+  if (!BWtune && !freqkeypadtune && !freqBandPicker && !menu && !afscreen && !rdsstatscreen && !scandxmode) {
+    if (af != 0 && dropout && millis() >= aftimer + 1000) {
+      aftimer = millis();
+      if (radio.af_counter == 0) {
+        if (findMemoryAF && radio.rds.correctPI != 0 && tunemode == TUNE_MEM && (USN > 250 || WAM > 250)) {
+          radio.setMute();
+          drawIcon(249, 4, Speaker, 28, 24, PrimaryColor);
+          SQ = true;
+          if (!screenmute) {
+            if (advancedRDS) {
+              tft.drawRoundRect(10, 30, 300, 170, 2, ActiveColor);
+              tft.fillRoundRect(12, 32, 296, 166, 2, BackgroundColor);
+              tftPrint(ACENTER, textUI(34), 160, 100, ActiveColor, ActiveColorSmooth, 28);
+            } else {
+              ShowFreq(1);
+            }
+          }
+
+          bool foundmemaf = false;
+          for (int x = 8750; x <= 10800; x += 10) {
+            if (rotary != 0 || digitalRead(BANDBUTTON) == LOW || digitalRead(MODEBUTTON) == LOW || digitalRead(BWBUTTON) == LOW || digitalRead(ROTARY_BUTTON) == LOW) break;
+            radio.SetFreq(x);
+            unsigned long millisold = millis();
+            while (millis() - millisold < 187) {
+              if (!screenmute && !advancedRDS) ShowModLevel();
+            }
+            if (radio.rds.correctPI == radio.getBlockA()) {
+              frequency = x;
+              foundmemaf = true;
+              break;
+            }
+          }
+
+          if (!foundmemaf) {
+            frequency = freqold;
+            radio.SetFreq(frequency);
+          }
+
+          if (!screenmute) {
+            if (advancedRDS) {
+              leave = true;
+              BuildAdvancedRDS();
+              freq_in = 0;
+            } else {
+              ShowFreq(0);
+            }
+          }
+
+          radio.setUnMute();
+          SQ = false;
+          drawIcon(249, 4, Speaker, 28, 24, GreyoutColor);
+        }
+        findMemoryAF = false;
+      } else {
+        frequency = radio.TestAF();
+      }
+      if (freqold != frequency) {
+        ShowFreq(0);
+        dropout = true;
+        if (radio.afmethodB) {
+          afmethodBold = true;
+          radio.clearRDS(fullsearchrds);
+        }
+      }
+      if (XDRGTKUSB || XDRGTKTCP) DataPrint("T" + String((frequency + ConverterSet * 100) * 10) + "\n");
+      if (screenmute) {
+        freqold = frequency;
+        dropout = false;
+      }
+      store = true;
+    }
+
+    if (band == BAND_FM && af != 0 && radio.rds.correctPI != 0) {
+      if ((aftest && millis() >= aftimer + 3000) || ((USN > 250 || WAM > 250) && millis() >= aftimer + 1000)) {
+        aftimer = millis();
+        aftest = false;
+        frequency = radio.TestAF();
+        if (freqold != frequency) {
+          ShowFreq(0);
+          dropout = true;
+          if (radio.afmethodB) {
+            afmethodBold = true;
+            radio.clearRDS(fullsearchrds);
+          }
+          if (XDRGTKUSB || XDRGTKTCP) DataPrint("T" + String((frequency + ConverterSet * 100) * 10) + "\n");
+          if (screenmute) {
+            freqold = frequency;
+            dropout = false;
+          }
+          store = true;
+        }
+      }
+
+      if (millis() - aftimer >= 10000) {                                                       // band == BAND_FM is already tested above
+        aftimer = millis();
+        if (USN > 150 || WAM > 150) {
+          frequency = radio.TestAF();
+          if (freqold != frequency) {
+            ShowFreq(0);
+            dropout = true;
+            if (radio.afmethodB) {
+              afmethodBold = true;
+              radio.clearRDS(fullsearchrds);
+            }
+            if (XDRGTKUSB || XDRGTKTCP) DataPrint("T" + String((frequency + ConverterSet * 100) * 10) + "\n");
+            store = true;
+            if (screenmute) {
+              freqold = frequency;
+              dropout = false;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (seek) Seek(direction);
+
+  if ((SStatus / 10 > LowLevelSet) && !LowLevelInit && !BWtune && !freqkeypadtune && !freqBandPicker && !menu && band < BAND_GAP) {
+    if (!screenmute && !advancedRDS && !rdsstatscreen && !afscreen) {
+      if (showmodulation) {
+        tftPrint(ALEFT, "10", 24, 144, ActiveColor, ActiveColorSmooth, 16);
+        tftPrint(ALEFT, "30", 54, 144, ActiveColor, ActiveColorSmooth, 16);
+        tftPrint(ALEFT, "50", 84, 144, ActiveColor, ActiveColorSmooth, 16);
+        tftPrint(ALEFT, "70", 114, 144, ActiveColor, ActiveColorSmooth, 16);
+        tftPrint(ALEFT, "100", 160, 144, ActiveColor, ActiveColorSmooth, 16);
+        tftPrint(ACENTER, "A", 7, 128, ActiveColor, ActiveColorSmooth, 16);
+        for (byte segments = 0; segments < 87; segments++) {
+          if (segments > 54) {
+            if (((segments - 53) % 10) == 0) tft.fillRect(16 + (2 * segments), 141, 2, 2, BarSignificantColor);
+          } else {
+            if (((segments + 1) % 6) == 0) tft.fillRect(16 + (2 * segments), 141, 2, 2, ModBarInsignificantColor);
+          }
+        }
+      }
+      if (radio.rds.region == 0) {
+        tftPrint(ALEFT, "PI:", 212, msLblY(193), ActiveColor, ActiveColorSmooth, 16);
+      } else {
+        tftPrint(ALEFT, "PI:", 212, msLblY(184), ActiveColor, ActiveColorSmooth, 16);
+        tftPrint(ALEFT, "ID:", 212, msLblY(201), ActiveColor, ActiveColorSmooth, 16);
+      }
+      tftPrint(ALEFT, "PS:", 3, msLblY(193), ActiveColor, ActiveColorSmooth, 16);
+      tftPrint(ALEFT, "RT:", 3, 221, ActiveColor, ActiveColorSmooth, 16);
+      tftPrint(ALEFT, "PTY:", 3, msLblY(163), ActiveColor, ActiveColorSmooth, 16);
+      if (!showmodulation) tft.drawLine(16, 143, 189, 143, GreyoutColor); else tft.drawLine(16, 143, 189, 143, ActiveColor);
+    }
+    LowLevelInit = true;
+  }
+
+  if ((SStatus / 10 <= LowLevelSet) && band < BAND_GAP) {
+    if (LowLevelInit && !BWtune && !freqkeypadtune && !freqBandPicker && !menu) {
+      if (!screenmute && !rdsstatscreen && !afscreen && !advancedRDS) {
+        for (byte segments = 0; segments < 87; segments++) {
+          if (segments > 54) {
+            if (((segments - 53) % 10) == 0) tft.fillRect(16 + (2 * segments), 141, 2, 2, GreyoutColor);
+          } else {
+            if (((segments + 1) % 6) == 0) tft.fillRect(16 + (2 * segments), 141, 2, 2, GreyoutColor);
+          }
+        }
+        if (showmodulation) {
+          tftPrint(ALEFT, "10", 24, 144, GreyoutColor, BackgroundColor, 16);
+          tftPrint(ALEFT, "30", 54, 144, GreyoutColor, BackgroundColor, 16);
+          tftPrint(ALEFT, "50", 84, 144, GreyoutColor, BackgroundColor, 16);
+          tftPrint(ALEFT, "70", 114, 144, GreyoutColor, BackgroundColor, 16);
+          tftPrint(ALEFT, "100", 160, 144, GreyoutColor, BackgroundColor, 16);
+          tftPrint(ACENTER, "A", 7, 128, GreyoutColor, BackgroundColor, 16);
+          tft.fillRect(16, 133, 174, 6, GreyoutColor);
+        }
+        if (radio.rds.region == 0) {
+          tftPrint(ALEFT, "PI:", 212, msLblY(193), GreyoutColor, BackgroundColor, 16);
+        } else {
+          tftPrint(ALEFT, "PI:", 212, msLblY(184), GreyoutColor, BackgroundColor, 16);
+          tftPrint(ALEFT, "ID:", 212, msLblY(201), GreyoutColor, BackgroundColor, 16);
+        }
+        tftPrint(ALEFT, "PS:", 3, msLblY(193), GreyoutColor, BackgroundColor, 16);
+        tftPrint(ALEFT, "RT:", 3, 221, GreyoutColor, BackgroundColor, 16);
+        tftPrint(ALEFT, "PTY:", 3, msLblY(163), GreyoutColor, BackgroundColor, 16);
+        tft.drawLine(16, 143, 189, 143, GreyoutColor);
+        extrasRdsLogo(GreyoutColor);
+      }
+      modLevelForceRedraw = true;
+      LowLevelInit = false;
+    }
+
+    if (!BWtune && !freqkeypadtune && !freqBandPicker && !menu && (screenmute || radio.rds.correctPI != 0)) readRds();
+    if (millis() >= lowsignaltimer + 300) {
+      lowsignaltimer = millis();
+      if (af || !screenmute || XDRGTKTCP || XDRGTKUSB) {
+        if (band < BAND_GAP) {
+          radio.getStatus(SStatus, USN, WAM, OStatus, BW, MStatus, CN);
+        } else {
+          radio.getStatusAM(SStatus, USN, WAM, OStatus, BW, MStatus, CN);
+        }
+      }
+      if (!BWtune && !freqkeypadtune && !freqBandPicker && !menu) {
+        doSquelch();
+        GetData();
+      }
+    }
+
+  } else {
+    if (af || !screenmute || XDRGTKTCP || XDRGTKUSB) {
+      if (band < BAND_GAP) {
+        radio.getStatus(SStatus, USN, WAM, OStatus, BW, MStatus, CN);
+      } else {
+        radio.getStatusAM(SStatus, USN, WAM, OStatus, BW, MStatus, CN);
+      }
+    }
+    if (!BWtune && !freqkeypadtune && !freqBandPicker && !menu) {
+      doSquelch();
+      if (millis() >= tuningtimer + 200) readRds();
+      GetData();
+      if (!screenmute && !rdsstatscreen && !afscreen && !advancedRDS) ShowModLevel();
+    }
+  }
+  }
+
+  if (keylock) KeyLockInput();                                                                  // Swallows every local input but MODE + BAND
+
+  if (rotary != 0 && extrasBlockRotary()) rotary = 0;   // DP-666 RU: key lock / big clock take the knob
+  if (rotary == 0) encPending = 0;          // SverTEF: steps taken by another screen do not pile up
+
+  if (rotary == -1 && !keylock) {
+    tottimer = millis();
+    extrasClick(true);
+    if (batteryWarningActive) {
+      batteryWarningActive = false;
+      BuildDisplay();
+    } else if (screensavertriggered) {
+      if (!touchrotating) {
+        rotary = 0;
+        WakeToSleep(REVERSE);
+      } else {
+        if (BWtune) BWSelectorMove(true); else if (freqBandPicker) FreqPickerMove(true); else if (freqkeypadtune) FreqInputMove(true); else KeyUp();
+      }
+    } else {
+      if (BWtune) BWSelectorMove(true); else if (freqBandPicker) FreqPickerMove(true); else if (freqkeypadtune) FreqInputMove(true); else KeyUp();
+      for (int k = encExtraSteps(-1); k > 0; k--) {   // SverTEF: detents turned while the step above was drawn
+        if (BWtune) BWSelectorMove(true); else if (freqBandPicker) FreqPickerMove(true); else if (freqkeypadtune) FreqInputMove(true); else KeyUp();
+      }
+      if (rotaryaccelerate && rotarycounter > 2 && !BWtune && !freqkeypadtune && !freqBandPicker && !menu) {
+        for (int i = 0; i < rotarycounteraccelerator; i++) KeyUp();
+        rotarycounter = 0;
+      }
+      if (screensaverset > 0 && !BWtune && !freqkeypadtune && !freqBandPicker && !menu && !screensavertriggered) screensavertimer = millis();
+    }
+  }
+
+  if (rotary == 1 && !keylock) {
+    tottimer = millis();
+    extrasClick(true);
+    if (batteryWarningActive) {
+      batteryWarningActive = false;
+      BuildDisplay();
+    } else if (screensavertriggered) {
+      if (!touchrotating) {
+        rotary = 0;
+        WakeToSleep(REVERSE);
+      } else {
+        if (BWtune) BWSelectorMove(false); else if (freqBandPicker) FreqPickerMove(false); else if (freqkeypadtune) FreqInputMove(false); else KeyDown();
+      }
+    } else {
+      if (BWtune) BWSelectorMove(false); else if (freqBandPicker) FreqPickerMove(false); else if (freqkeypadtune) FreqInputMove(false); else KeyDown();
+      for (int k = encExtraSteps(1); k > 0; k--) {    // SverTEF: detents turned while the step above was drawn
+        if (BWtune) BWSelectorMove(false); else if (freqBandPicker) FreqPickerMove(false); else if (freqkeypadtune) FreqInputMove(false); else KeyDown();
+      }
+      if (rotaryaccelerate && rotarycounter > 2 && !BWtune && !freqkeypadtune && !freqBandPicker && !menu) {
+        for (int i = 0; i < rotarycounteraccelerator; i++) KeyDown();
+        rotarycounter = 0;
+      }
+      if (screensaverset > 0 && !BWtune && !freqkeypadtune && !freqBandPicker && !menu && !screensavertriggered) screensavertimer = millis();
+    }
+  }
+
+  if (digitalRead(BANDBUTTON) == LOW) {
+    tottimer = millis();
+    extrasClick(false);
+    if (batteryWarningActive) {
+      batteryWarningActive = false;
+      BuildDisplay();
+      while (digitalRead(BANDBUTTON) == LOW);
+    } else if (screensavertriggered) {
+      WakeToSleep(REVERSE);
+      while (digitalRead(BANDBUTTON) == LOW);
+    } else {
+      if (freqkeypadtune) {
+        FreqInputCycleBand();
+        while (digitalRead(BANDBUTTON) == LOW) delay(50);
+      } else if (!freqBandPicker) {
+        BANDBUTTONPress();
+      }
+    }
+  }
+
+  if (digitalRead(ROTARY_BUTTON) == LOW) {
+    tottimer = millis();
+    extrasClick(false);
+    if (batteryWarningActive) {
+      batteryWarningActive = false;
+      BuildDisplay();
+      while (digitalRead(ROTARY_BUTTON) == LOW);
+    } else if (screensavertriggered) {
+      WakeToSleep(REVERSE);
+      while (digitalRead(ROTARY_BUTTON) == LOW);
+    } else {
+      if (freqBandPicker) {
+        FreqPickerConfirm();
+        while (digitalRead(ROTARY_BUTTON) == LOW) delay(50);
+      } else if (freqkeypadtune) {
+        FreqInputAction(freqKeyFocus);
+        while (digitalRead(ROTARY_BUTTON) == LOW) delay(50);
+      } else if (afscreen && !menu && !BWtune && !scandxmode) {
+        unsigned long counterold = millis();                                                    // Short press tunes to the selection (discussion #425)
+        while (digitalRead(ROTARY_BUTTON) == LOW && millis() - counterold <= 1000);
+        if (eonmapshown) EONMapClose(); else if (millis() - counterold < 1000) AFCursorTune(); else AFCursorHome();   // Long press returns to where we started
+        while (digitalRead(ROTARY_BUTTON) == LOW) delay(50);
+      } else if (!afscreen && !rdsstatscreen) {
+        ButtonPress();
+      }
+    }
+  }
+
+  if (digitalRead(MODEBUTTON) == LOW) {
+    tottimer = millis();
+    extrasClick(false);
+    if (batteryWarningActive) {
+      batteryWarningActive = false;
+      BuildDisplay();
+      while (digitalRead(MODEBUTTON) == LOW);
+    } else if (screensavertriggered) {
+      WakeToSleep(REVERSE);
+      while (digitalRead(MODEBUTTON) == LOW);
+    } else {
+      if (freqBandPicker || freqkeypadtune) {
+        cueBack();
+        CancelFreqEntry();
+        while (digitalRead(MODEBUTTON) == LOW) delay(50);
+      } else if (!screenmute) {
+        ModeButtonPress();
+      }
+    }
+  }
+
+  if (digitalRead(BWBUTTON) == LOW && freqkeypadtune && !screensavertriggered && !batteryWarningActive) {
+    tottimer = millis();
+    FreqInputBackspace();
+    while (digitalRead(BWBUTTON) == LOW) delay(50);
+  }
+
+  if (digitalRead(BWBUTTON) == LOW && !BWtune && !freqkeypadtune && !freqBandPicker) {
+    tottimer = millis();
+    extrasClick(false);
+    if (batteryWarningActive) {
+      batteryWarningActive = false;
+      BuildDisplay();
+      while (digitalRead(BWBUTTON) == LOW);
+    } else if (screensavertriggered) {
+      WakeToSleep(REVERSE);
+      while (digitalRead(BWBUTTON) == LOW);
+    } else {
+      if (!screenmute) BWButtonPress();
+    }
+  }
+
+  // Read the keypad on interrupt, and poll every 25 ms as a safety net.
+  // The PCA9555 releases INT by itself when the input returns to the last
+  // read state, so a short press between two loop passes would be lost otherwise.
+  if (digitalRead(EXT_IRQ) == LOW || (keypadpresent && millis() - keypadpolltimer >= 25)) {
+    keypadpolltimer = millis();
+    int num;
+    num = GetNum();
+    if (num != -1 && keylock) {
+      if (screensavertriggered) WakeToSleep(REVERSE); else KeyLockFlash();
+    } else if (num == 127) NumpadBackspace();
+    else if (num != -1)
+    {
+      extrasUserActivity();
+      if (screensavertriggered) WakeToSleep(REVERSE);
+      if (extrasKeypad(num)) {
+        // DP-666 RU: key lock, big clock, quick menu, long press of key 0
+      } else if (!screenmute && !BWtune && !freqkeypadtune && !freqBandPicker && !menu && !advancedRDS && !rdsstatscreen && !afscreen)
+      {
+        NumpadProcess(num);
+      } else if (freqkeypadtune && extrasMemKeypadKey(num)) {
+        // SverTEF MOD: keypad for a memory cell number (MEM mode)
+      } else if (freqkeypadtune && num == 127) {   // SverTEF MOD v1.4: DX = cancel, like X on the screen
+        CancelFreqEntry();
+      } else if (freqkeypadtune) {
+        FreqInputNumber(num);
+      } else if (freqBandPicker && num >= 1 && num <= freqPickerCount) {
+        freqPickerSel = num - 1;  // digit picks the row directly
+        FreqPickerConfirm();
+      } else if (freqBandPicker && num == 13) {
+        FreqPickerConfirm();
+      }
+    }
+  }
+
+  if (screensaverset > 0 && !screensavertriggered && !BWtune && !freqkeypadtune && !freqBandPicker && !menu && millis() >= screensavertimer + 1000 * screensaverOptions[screensaverset]) WakeToSleep(true);
+}
+
+void GetData() {
+  if (!afscreen && !rdsstatscreen) ShowSignalLevel();
+  if (!BWtune && !freqkeypadtune && !freqBandPicker && !menu && !rdsstatscreen) showPS();
+  if (band > BAND_GAP && !BWtune && !freqkeypadtune && !freqBandPicker && !menu && !screenmute) EibiShow();
+
+  if (band < BAND_GAP && !BWtune && !freqkeypadtune && !freqBandPicker && !menu) {
+    if (advancedRDS && !afscreen && !rdsstatscreen && !screenmute) ShowAdvancedRDS();
+    if (!advancedRDS && !afscreen && rdsstatscreen && !screenmute) ShowRDSStatistics();
+    if (afscreen && !screenmute) ShowAFEON();
+    if (!afscreen && !rdsstatscreen) {
+      if (!screenmute) ShowErrors();
+      showPTY();
+      showECC();
+      showRadioText();
+      if (millis() >= tuningtimer + 200 && !eontaactive) doAF();
+    }
+    doEONTA();
+    if (radio.afeonrebuilt) {                                                                   // The AF and EON tables were rebuilt after a jump from the AF screen
+      radio.afeonrebuilt = false;
+      if (afscreen) BuildAFScreen();
+    }
+    showPI();
+  }
+
+  ShowStereoStatus();
+
+  if (!screenmute) {
+    showCT();
+    ShowRSSI();
+    ShowOffset();
+    ShowBW();
+    updateCodetect();
+    if (millis() >= tuningtimer + 200 && !wifi) ShowBattery();
+  }
+}
+
+void WakeToSleep(bool yes) {
+  if (yes) {
+    screensavertriggered = true;
+    switch (poweroptions) {
+      case LCD_OFF:
+        MuteScreen(1);
+        StoreFrequency();
+        break;
+      case LCD_BRIGHTNESS_1_PERCENT:
+        setBacklightPWM(map(ContrastSet / 100, 0, 100, 15, 255));
+        break;
+      case LCD_BRIGHTNESS_A_QUARTER:
+        setBacklightPWM(map(ContrastSet / 4, 0, 100, 15, 255));
+        break;
+      case LCD_BRIGHTNESS_HALF:
+        setBacklightPWM(map(ContrastSet / 2, 0, 100, 15, 255));
+        break;
+    }
+  } else {
+    switch (poweroptions) {
+      case LCD_OFF:
+        MuteScreen(0);
+        screensavertriggered = false;
+        screensavertimer = millis();
+        break;
+      case LCD_BRIGHTNESS_1_PERCENT:
+      case LCD_BRIGHTNESS_A_QUARTER:
+      case LCD_BRIGHTNESS_HALF:
+        MuteScreen(0);
+        screensavertriggered = false;
+        screensavertimer = millis();
+        break;
+    }
+    setBacklightPWM(map(ContrastSet, 0, 100, 15, 255));
+  }
+}
+
+void CheckBandForbiddenFM () {
+  switch (band) {
+    case BAND_FM:
+      if (bandFM == FM_BAND_OIRT) bandforbidden = 1; else bandforbidden = 0;
+      break;
+    case BAND_OIRT:
+      if (bandFM == FM_BAND_FM) bandforbidden = 1; else bandforbidden = 0;
+      break;
+  }
+}
+
+void doBandSelectionFM() {
+  if (band > BAND_GAP) return;
+
+  switch (bandFM) {
+    case FM_BAND_ALL:
+      break;
+    case FM_BAND_OIRT:
+      if (band == BAND_FM) {
+        band = BAND_OIRT;
+        if (frequency_OIRT > FREQ_FM_OIRT_END) {
+          frequency_OIRT = FREQ_FM_OIRT_START;
+          if (audiofeedback) EdgeBeeper();
+        } else if (frequency_OIRT < FREQ_FM_OIRT_START) {
+          frequency_OIRT = FREQ_FM_OIRT_END;
+          if (audiofeedback) EdgeBeeper();
+        }
+        SelectBand();
+      }
+      break;
+    case FM_BAND_FM:
+      if (band == BAND_OIRT) {
+        band = BAND_FM;
+        if (frequency > HighEdgeSet * 10) {
+          frequency = LowEdgeSet * 10;
+          if (audiofeedback) EdgeBeeper();
+        } else if (frequency < LowEdgeSet * 10) {
+          frequency = HighEdgeSet * 10;
+          if (audiofeedback) EdgeBeeper();
+        }
+        SelectBand();
+      }
+      break;
+    case FM_BAND_NONE:
+      ToggleBand(band);
+      SelectBand();
+      break;
+  }
+}
+
+void CheckBandForbiddenAM() {
+#ifdef HAS_AIR_BAND
+  switch (band) {
+    case BAND_LW:
+      if (bandAM == AM_BAND_MW_SW_AIR || bandAM == AM_BAND_MW_SW || bandAM == AM_BAND_MW_AIR || bandAM == AM_BAND_SW_AIR || bandAM == AM_BAND_MW || bandAM == AM_BAND_SW || bandAM == AM_BAND_AIR)
+        bandforbidden = 1;
+      else
+        bandforbidden = 0;
+      break;
+    case BAND_MW:
+      if (bandAM == AM_BAND_LW_SW_AIR || bandAM == AM_BAND_LW_SW || bandAM == AM_BAND_LW_AIR || bandAM == AM_BAND_SW_AIR || bandAM == AM_BAND_LW || bandAM == AM_BAND_SW || bandAM == AM_BAND_AIR)
+        bandforbidden = 1;
+      else
+        bandforbidden = 0;
+      break;
+    case BAND_SW:
+      if (bandAM == AM_BAND_LW_MW_AIR || bandAM == AM_BAND_LW_MW || bandAM == AM_BAND_LW_AIR || bandAM == AM_BAND_MW_AIR || bandAM == AM_BAND_LW || bandAM == AM_BAND_MW || bandAM == AM_BAND_AIR)
+        bandforbidden = 1;
+      else
+        bandforbidden = 0;
+      break;
+    case BAND_AIR:
+      if (bandAM == AM_BAND_LW_MW_SW || bandAM == AM_BAND_LW_MW || bandAM == AM_BAND_LW_SW || bandAM == AM_BAND_MW_SW || bandAM == AM_BAND_LW || bandAM == AM_BAND_MW || bandAM == AM_BAND_SW)
+        bandforbidden = 1;
+      else
+        bandforbidden = 0;
+      break;
+  }
+#else
+  switch (band) {
+    case BAND_LW:
+      if (bandAM == AM_BAND_MW_SW || bandAM == AM_BAND_MW || bandAM == AM_BAND_SW) bandforbidden = 1;
+      else bandforbidden = 0;
+      break;
+    case BAND_MW:
+      if (bandAM == AM_BAND_LW_SW || bandAM == AM_BAND_LW || bandAM == AM_BAND_SW) bandforbidden = 1;
+      else bandforbidden = 0;
+      break;
+    case BAND_SW:
+      if (bandAM == AM_BAND_LW_MW || bandAM == AM_BAND_LW || bandAM == AM_BAND_MW) bandforbidden = 1;
+      else bandforbidden = 0;
+      break;
+  }
+#endif
+}
+
+void doBandSelectionAM() {
+  if (band < BAND_GAP) return;
+
+#ifdef HAS_AIR_BAND  // has air band
+  switch (bandAM) {
+    case AM_BAND_ALL:
+      break;
+    case AM_BAND_LW_MW_SW:
+      if (band == BAND_AIR) {
+        band = BAND_LW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_LW_MW_AIR:
+      if (band == BAND_SW) {
+        band = BAND_LW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_LW_SW_AIR:
+      if (band == BAND_MW) {
+        band = BAND_LW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_MW_SW_AIR:
+      if (band == BAND_LW) {
+        band = BAND_MW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_LW_MW:
+      if (band == BAND_SW || band == BAND_AIR) {
+        band = BAND_LW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_LW_SW:
+      if (band == BAND_MW || band == BAND_AIR) {
+        band = BAND_LW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_LW_AIR:
+      if (band == BAND_MW || band == BAND_SW) {
+        band = BAND_LW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_MW_SW:
+      if (band == BAND_LW || band == BAND_AIR) {
+        band = BAND_MW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_MW_AIR:
+      if (band == BAND_LW || band == BAND_SW) {
+        band = BAND_MW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_SW_AIR:
+      if (band == BAND_LW || band == BAND_MW) {
+        band = BAND_SW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_LW:
+      if (band != BAND_LW) {
+        band = BAND_LW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_MW:
+      if (band != BAND_MW) {
+        band = BAND_MW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_SW:
+      if (band != BAND_SW) {
+        band = BAND_SW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_AIR:
+      if (band != BAND_AIR) {
+        band = BAND_AIR;
+        SelectBand();
+      }
+      break;
+  }
+#else  // has no air band
+  switch (bandAM) {
+    case AM_BAND_ALL:
+      break;
+    case AM_BAND_LW_MW:
+      if (band == BAND_SW) {
+        band = BAND_LW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_LW_SW:
+      if (band == BAND_MW) {
+        band = BAND_LW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_MW_SW:
+      if (band == BAND_LW) {
+        band = BAND_MW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_LW:
+      if (band != BAND_LW) {
+        band = BAND_LW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_MW:
+      if (band != BAND_MW) {
+        band = BAND_MW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_SW:
+      if (band != BAND_SW) {
+        band = BAND_SW;
+        SelectBand();
+      }
+      break;
+    case AM_BAND_NONE:
+      ToggleBand(band);
+      SelectBand();
+      break;
+  }
+#endif
+}
+
+void AMjumptoFM() {
+  if (bandFM != FM_BAND_NONE) {
+    if (bandFM == FM_BAND_FM) band = BAND_FM; else band = BAND_OIRT;
+  } else {
+    FMjumptoAM();
+  }
+}
+
+void FMjumptoAM() {
+#ifdef HAS_AIR_BAND
+  if (bandAM == AM_BAND_ALL || bandAM == AM_BAND_LW_MW_AIR || bandAM == AM_BAND_LW_SW_AIR || bandAM == AM_BAND_LW_MW || bandAM == AM_BAND_LW_SW || bandAM == AM_BAND_LW_AIR || bandAM == AM_BAND_LW) {
+    band = BAND_LW;
+    if (stepsize > 3) stepsize = 3;
+  } else if (bandAM == AM_BAND_MW_SW || bandAM == AM_BAND_MW_AIR || bandAM == AM_BAND_MW) {
+    band = BAND_MW;
+  } else if (bandAM == AM_BAND_SW_AIR || bandAM == AM_BAND_SW) {
+    band = BAND_SW;
+  } else if (bandAM == AM_BAND_AIR) {
+    band = BAND_AIR;
+  }
+#else
+  if (bandAM == AM_BAND_ALL || bandAM == AM_BAND_LW_MW || bandAM == AM_BAND_LW_SW || bandAM == AM_BAND_LW) {
+    band = BAND_LW;
+    if (stepsize > 3) stepsize = 3;
+  } else if (bandAM == AM_BAND_MW_SW || bandAM == AM_BAND_MW) {
+    band = BAND_MW;
+  } else if (bandAM == AM_BAND_SW) {
+    band = BAND_SW;
+  }
+#endif
+}
+
+void ToggleBand(byte nowBand) {
+  switch (nowBand) {
+#ifdef HAS_AIR_BAND
+    case BAND_LW:
+      if (bandAM == AM_BAND_LW_MW_SW || bandAM == AM_BAND_LW_MW_AIR || bandAM == AM_BAND_LW_MW || bandAM == AM_BAND_ALL) {
+        band = BAND_MW;
+      } else if (bandAM == AM_BAND_LW_SW_AIR || bandAM == AM_BAND_LW_SW) {
+        band = BAND_SW;
+      } else if (bandAM == AM_BAND_LW_AIR) {
+        band = BAND_AIR;
+      } else if (bandAM == AM_BAND_LW || bandAM == AM_BAND_NONE) {
+        AMjumptoFM();
+      }
+      break;
+    case BAND_MW:
+      if (bandAM == AM_BAND_LW_MW_SW || bandAM == AM_BAND_MW_SW_AIR || bandAM == AM_BAND_MW_SW || bandAM == AM_BAND_ALL) {
+        band = BAND_SW;
+      } else if (bandAM == AM_BAND_LW_MW_AIR || bandAM == AM_BAND_MW_AIR) {
+        band = BAND_AIR;
+      } else if (bandAM == AM_BAND_MW || bandAM == AM_BAND_NONE) {
+        AMjumptoFM();
+      }
+      break;
+    case BAND_SW:
+      if (bandAM == AM_BAND_LW_SW_AIR || bandAM == AM_BAND_MW_SW_AIR || bandAM == AM_BAND_SW_AIR || bandAM == AM_BAND_ALL) {
+        band = BAND_AIR;
+      } else if (bandAM == AM_BAND_LW_MW_SW || bandAM == AM_BAND_LW_SW || bandAM == AM_BAND_MW_SW || bandAM == AM_BAND_SW || bandAM == AM_BAND_NONE) {
+        AMjumptoFM();
+      }
+      break;
+    case BAND_AIR:
+      AMjumptoFM();
+      break;
+#else  // has no air band
+    case BAND_LW:
+      if (bandAM == AM_BAND_LW_MW || bandAM == AM_BAND_ALL) {
+        band = BAND_MW;
+      } else if (bandAM == AM_BAND_LW_SW) {
+        band = BAND_SW;
+      } else if (bandAM == AM_BAND_LW || bandAM == AM_BAND_NONE) {
+        AMjumptoFM();
+      }
+      break;
+    case BAND_MW:
+      if (bandAM == AM_BAND_MW_SW || bandAM == AM_BAND_ALL) {
+        band = BAND_SW;
+      } else if (bandAM == AM_BAND_LW_MW) {
+        if (bandFM != FM_BAND_NONE) {
+          if (bandFM == FM_BAND_FM) band = BAND_FM; else band = BAND_OIRT;
+        } else {
+          band = BAND_LW;
+        }
+      } else if (bandAM == AM_BAND_MW || bandAM == AM_BAND_NONE) {
+        AMjumptoFM();
+      }
+      break;
+    case BAND_SW:
+      if (bandFM != FM_BAND_NONE) {
+        if (bandFM == FM_BAND_FM) band = BAND_FM;
+        else band = BAND_OIRT;
+      } else { // FM be disabled
+        if (bandAM == AM_BAND_LW_SW || bandAM == AM_BAND_ALL) {
+          band = BAND_LW;
+        } else if (bandAM == AM_BAND_MW_SW) {
+          band = BAND_MW;
+        } else if (bandAM == AM_BAND_SW || bandAM == AM_BAND_NONE) {
+          AMjumptoFM();
+        }
+      }
+      break;
+#endif
+    case BAND_OIRT:
+      if (bandFM == FM_BAND_ALL || bandFM == FM_BAND_FM) {
+        band = BAND_FM;
+      } else if (bandFM == FM_BAND_OIRT) {
+        if (bandAM != AM_BAND_NONE) {
+          FMjumptoAM();
+        } else {
+          // do nothing
+        }
+      }
+      break;
+    case BAND_FM:
+      if (bandAM != AM_BAND_NONE) {
+        FMjumptoAM();
+      } else {
+        if (bandFM == FM_BAND_OIRT || bandFM == FM_BAND_ALL) {
+          band = BAND_OIRT;
+        } else if (bandFM == FM_BAND_FM) {
+          // do nothing
+        }
+      }
+      break;
+  }
+}
+
+void BANDBUTTONPress() {
+  morseStop();
+  if (extrasInterceptBand(BANDBUTTON)) {             // DP-666 RU: quick menu / spectrum
+    while (digitalRead(BANDBUTTON) == LOW) delay(50);
+    return;
+  }
+  if (seek) radio.setUnMute();
+  seek = false;
+  if (scandxmode) {
+    ShowFreq(5);
+    ShowFreq(0);
+  } else {
+    if (memorystore) {
+      EEPROM.writeByte(memorypos + EE_PRESETS_BAND_START, BAND_FM);
+      EEPROM.writeUInt((memorypos * 4) + EE_PRESETS_FREQUENCY_START, EE_PRESETS_FREQUENCY);
+      EEPROM.commit();
+      presets[memorypos].band = BAND_FM;
+      presets[memorypos].frequency = EE_PRESETS_FREQUENCY;
+      memorystore = false;
+      cueBack();
+      ShowTuneMode();
+      if (memoryposstatus == MEM_DARK || memoryposstatus == MEM_EXIST) {
+        memoryposstatus = MEM_NORMAL;
+        ShowMemoryPos();
+      }
+    } else {
+      if (!usesquelch) radio.setUnMute();
+      unsigned long counterold = millis();
+      unsigned long counter = millis();
+      if (!BWtune && !freqkeypadtune && !freqBandPicker && !menu) {
+        while (digitalRead(BANDBUTTON) == LOW && counter - counterold <= 1000) {
+          counter = millis();
+          if (digitalRead(MODEBUTTON) == LOW) {                                                 // BAND + MODE: key lock (discussion #353)
+            KeyLockToggle();
+            return;
+          }
+        }
+
+        if (counter - counterold < 1000) {
+          if (afscreen || rdsstatscreen) {
+            leave = true;
+            BuildAdvancedRDS();
+            freq_in = 0;
+          } else if (advancedRDS) {
+            leave = true;
+            BuildDisplay();
+            freq_in = 0;
+            SelectBand();
+            screensavertimer = millis();
+          } else {
+            doBandToggle();
+          }
+        } else if (extrasLongPress(KEYSLOT_BAND_LONG)) {
+          // DP-666 RU: BAND long press assigned to another action
+        } else {
+          if (band < BAND_GAP) {
+            if (advancedRDS && !seek) {
+              BuildAFScreen();
+              freq_in = 0;
+            } else {
+              BuildAdvancedRDS();
+              freq_in = 0;
+            }
+          } else {
+            WakeToSleep(true);
+          }
+          while (digitalRead(BANDBUTTON) == LOW && counter - counterold <= 2500) counter = millis();
+          if (counter - counterold > 2499) {
+            switch (longbandpress) {
+              case STANDBY:
+                deepSleep();
+                break;
+
+              case SCREENOFF:
+                extrasScreenOffByHand();
+                break;
+            }
+          }
+        }
+      }
+    }
+  }
+  while (digitalRead(BANDBUTTON) == LOW) delay(50);
+  delay(100);
+}
+
+void StoreFrequency() {
+  switch (band) {
+    case BAND_LW: freqold = frequency_LW; frequency_AM = frequency_LW; break;
+    case BAND_MW: freqold = frequency_MW; frequency_AM = frequency_MW; break;
+    case BAND_SW: freqold = frequency_SW; frequency_AM = frequency_SW; break;
+#ifdef HAS_AIR_BAND
+    case BAND_AIR: freqold = frequency_AIR; frequency_AM = frequency_AIR; break;
+#endif
+  }
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_FM, frequency);
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_OIRT, frequency_OIRT);
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_AM, frequency_AM);
+  EEPROM.writeByte(EE_BYTE_BAND, band);
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_LW, frequency_LW);
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_MW, frequency_MW);
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_SW, frequency_SW);
+#ifdef HAS_AIR_BAND
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_AIR, frequency_AIR);
+#endif
+  EEPROM.commit();
+}
+
+void LimitAMFrequency() {//todo air
+  switch (band) {
+    case BAND_LW:
+      frequency_AM = frequency_LW;
+      if (frequency_AM > LWHighEdgeSet || frequency_AM < LWLowEdgeSet) {
+        frequency_AM = LWLowEdgeSet;
+      }
+      break;
+    case BAND_MW:
+      frequency_AM = frequency_MW;
+      if (frequency_AM > MWHighEdgeSet || frequency_AM < MWLowEdgeSet) {
+        frequency_AM = MWLowEdgeSet;
+      }
+      break;
+    case BAND_SW:
+      frequency_AM = frequency_SW;
+      if (frequency_AM > SWHighEdgeSet || frequency_AM < SWLowEdgeSet) {
+        frequency_AM = SWLowEdgeSet;
+      }
+      break;
+  }
+}
+
+void DivdeSWMIBand() {
+  if (frequency_AM >= FREQ_SW_160M_START && frequency_AM <= FREQ_SW_160M_END) {
+    SWMIBandPos = SW_MI_BAND_160M;
+    frequency_MIBand_160M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_120M_START && frequency_AM <= FREQ_SW_120M_END) {
+    SWMIBandPos = SW_MI_BAND_120M;
+    frequency_MIBand_120M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_90M_START && frequency_AM <= FREQ_SW_90M_END) {
+    SWMIBandPos = SW_MI_BAND_90M;
+    frequency_MIBand_90M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_75M_START && frequency_AM <= FREQ_SW_75M_END) {
+    SWMIBandPos = SW_MI_BAND_75M;
+    frequency_MIBand_75M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_60M_START && frequency_AM <= FREQ_SW_60M_END) {
+    SWMIBandPos = SW_MI_BAND_60M;
+    frequency_MIBand_60M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_49M_START && frequency_AM <= FREQ_SW_49M_END) {
+    SWMIBandPos = SW_MI_BAND_49M;
+    frequency_MIBand_49M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_41M_START && frequency_AM <= FREQ_SW_41M_END) {
+    SWMIBandPos = SW_MI_BAND_41M;
+    frequency_MIBand_41M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_31M_START && frequency_AM <= FREQ_SW_31M_END) {
+    SWMIBandPos = SW_MI_BAND_31M;
+    frequency_MIBand_31M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_25M_START && frequency_AM <= FREQ_SW_25M_END) {
+    SWMIBandPos = SW_MI_BAND_25M;
+    frequency_MIBand_25M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_22M_START && frequency_AM <= FREQ_SW_22M_END) {
+    SWMIBandPos = SW_MI_BAND_22M;
+    frequency_MIBand_22M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_19M_START && frequency_AM <= FREQ_SW_19M_END) {
+    SWMIBandPos = SW_MI_BAND_19M;
+    frequency_MIBand_19M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_16M_START && frequency_AM <= FREQ_SW_16M_END) {
+    SWMIBandPos = SW_MI_BAND_16M;
+    frequency_MIBand_16M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_15M_START && frequency_AM <= FREQ_SW_15M_END) {
+    SWMIBandPos = SW_MI_BAND_15M;
+    frequency_MIBand_15M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_13M_START && frequency_AM <= FREQ_SW_13M_END) {
+    SWMIBandPos = SW_MI_BAND_13M;
+    frequency_MIBand_13M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else if (frequency_AM >= FREQ_SW_11M_START && frequency_AM <= FREQ_SW_11M_END) {
+    SWMIBandPos = SW_MI_BAND_11M;
+    frequency_MIBand_11M = frequency_AM;
+    SWMIBandstring = (String) "" + SWMIBandPos + " m";
+  } else {
+    if (SWMIBandPos > SW_MI_BAND_GAP) {
+      SWMIBandPosold = SWMIBandPos;
+    }
+    SWMIBandPos = SW_MI_BAND_GAP;
+  }
+
+}
+
+void ToggleSWMIBand(bool frequencyup) {
+  switch (SWMIBandPosold) {
+    case SW_MI_BAND_GAP:
+      if (frequencyup) {
+        SWMIBandPos = SW_MI_BAND_160M;
+        SWMIBandPosold = SWMIBandPos;
+        frequency_AM = FREQ_SW_160M_START;
+      } else {
+        SWMIBandPos = SW_MI_BAND_11M;
+        SWMIBandPosold = SWMIBandPos;
+        frequency_AM = FREQ_SW_11M_END;
+      }
+      radio.SetFreqAM(frequency_AM);
+      frequency_SW = frequency_AM;
+      break;
+    case SW_MI_BAND_11M:
+      if (frequencyup) {
+        SWMIBandPos = SW_MI_BAND_160M;
+        SWMIBandPosold = SWMIBandPos;
+        SWMIBandstring = (String) "" + SWMIBandPos + " m";
+        frequency_AM = frequency_MIBand_160M == 0 ? FREQ_SW_160M_START : frequency_MIBand_160M;
+      } else {
+        SWMIBandPos = SW_MI_BAND_13M;
+        SWMIBandPosold = SWMIBandPos;
+        SWMIBandstring = (String) "" + SWMIBandPos + " m";
+        frequency_AM = frequency_MIBand_13M == 0 ? FREQ_SW_13M_END : frequency_MIBand_13M;
+      }
+      radio.SetFreqAM(frequency_AM);
+      frequency_SW = frequency_AM;
+      break;
+    case SW_MI_BAND_13M:
+      if (frequencyup) {
+        SWMIBandPos = SW_MI_BAND_11M;
+        SWMIBandPosold = SWMIBandPos;
+        SWMIBandstring = (String) "" + SWMIBandPos + " m";
+        frequency_AM = frequency_MIBand_11M == 0 ? FREQ_SW_11M_START : frequency_MIBand_11M;
+      } else {
+        SWMIBandPos 

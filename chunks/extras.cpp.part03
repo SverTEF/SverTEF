@@ -1,0 +1,1094 @@
+Note(TR("При быстром вращении частота", "Turning fast jumps"), TR("прыгает на несколько шагов", "several steps at once"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case VI_LOCK:
+          menuopen = false;
+          endMenu();
+          x_keyLocked = true;
+          bellDirty = true;
+          showNotice(TR("БЛОКИРОВКА", "KEYS LOCKED"), TR("снять: держите MODE 2 с", "unlock: hold MODE 2 s"), 3000);
+          return;
+      }
+      break;
+
+    case THEMEEDIT:
+      if (i == TI_RESET) {
+        for (byte k = 0; k < CR_COUNT; k++) x_custom[k] = xCustomDefaults[k];
+        customSave();
+        if (CurrentTheme == THEME_CUSTOM) {
+          doTheme();
+          popupRepaint(i);
+        } else {
+          Infoboxprint(itemLabel(i));
+        }
+        popupText(TR("Сброшено", "Done"));
+        return;
+      }
+      if (i == TI_USE) {
+        popupNote(TR("Цвета: пункты ниже", "Colours: items below"), nullptr, SecondaryColor, SecondaryColorSmooth);
+      } else {
+        themeHint();
+      }
+      break;
+
+    case EQPAGE:
+      if (i == EQ_RESET) {
+        x_eqBass = 0;
+        x_eqTreble = 4;
+        soundApply();
+        saveEq();
+        Infoboxprint(itemLabel(i));
+        popupText(TR("Сброшено", "Done"));
+        return;
+      }
+      eqHint(i);
+      break;
+
+    case KEYS:
+      switch (i) {
+        case KI_RESET:
+          keysDefaults();
+          saveKeys();
+          Infoboxprint(itemLabel(i));
+          popupText(TR("Сброшено", "Done"));
+          return;
+        default:
+          keyNote(i);
+          break;
+      }
+      break;
+  }
+  Infoboxprint(itemLabel(i));
+  popupValue(i);
+}
+
+static byte cycle(byte v, byte n, bool up) {
+  return up ? (v + 1) % n : (v + n - 1) % n;
+}
+
+static byte cycleList(byte v, const byte *list, byte n, bool up) {
+  byte pos = 0;
+  for (byte k = 0; k < n; k++) if (list[k] == v) pos = k;
+  return list[cycle(pos, n, up)];
+}
+
+static byte cycleSpectrumView(byte v, bool up) {
+  static const byte views[] = {0, 1, 3};       // waterfall (old value 2) removed
+  return cycleList(v, views, sizeof(views), up);
+}
+
+void extrasChangeValue(bool up) {
+  byte i = curItem();
+  switch (menupage) {
+    case CLOCKPAGE:
+      switch (i) {
+        case CK_SYNC:
+          x_clockSync = cycle(x_clockSync, 3, up);
+          // Apply and save immediately, not only when the popup is closed.
+          // Invalidate old CT as well: neither the radio nor the big clock may
+          // fall back to time received while RDS synchronisation was enabled.
+          EEPROM.writeByte(EE_BYTE_X_CLOCKSYNC, x_clockSync);
+          EEPROM.commit();
+          radio.rds.hasCT = false;
+          radio.rds.ctupdate = true;
+          if (!extrasNtpAllowed()) NTPupdated = false;
+          rds_clockold = "";
+          clockSyncNote();
+          break;
+        case CK_CLOCKIDLE: x_clockIdle = cycleList(x_clockIdle, clockIdleOptions, sizeof(clockIdleOptions), up); break;
+        case CK_CLOCKSEC: x_clockSec = !x_clockSec; break;
+        default: return;
+      }
+      break;
+
+    case EXTRAS:
+      switch (i) {
+        case XI_SLEEP:
+          sleepSel = cycleList(sleepSel, sleepOptions, sizeof(sleepOptions), up);
+          sleepEdited = true;
+          break;
+        case XI_NIGHT: x_nightMode = cycle(x_nightMode, 3, up); break;
+        case XI_NIGHTLEVEL:
+          if (up) x_nightLevel = x_nightLevel >= 50 ? 5 : x_nightLevel + 5;
+          else x_nightLevel = x_nightLevel <= 5 ? 50 : x_nightLevel - 5;
+          if (nightActive) setBacklightPWM(backlightFull());     // live preview
+          break;
+        case XI_RUCLOCK: x_ruClock = !x_ruClock; break;
+        default: return;
+      }
+      break;
+
+    case DXHPAGE:
+      switch (i) {
+        case DH_ON: x_dxhOn = !x_dxhOn; break;
+        case DH_NOTIFY: dxhNotify = !dxhNotify; break;
+        case DH_BEEP: x_dxhBeep = !x_dxhBeep; break;
+        case DH_HOLD: x_dxhHold = cycle(x_dxhHold, 4, up); break;
+        case DH_MIN: x_dxhMin = cycle(x_dxhMin, 4, up); break;
+        case DH_SCAN: x_dxhScan = !x_dxhScan; break;
+        case DH_SHOW: x_dxhShow = cycle(x_dxhShow, 3, up); break;
+        case DH_NORDS: x_dxhNoRds = cycle(x_dxhNoRds, 4, up); break;
+        case DH_CLEAR: dxhClearArm = !dxhClearArm; break;
+        default: return;
+      }
+      break;
+
+    case MAINSPEC:
+      switch (i) {
+        case MS_MODE: x_mainSpec = cycle(x_mainSpec, 5, up); break;
+        case MS_STEP: x_msStep = !x_msStep; break;
+        case MS_SCALE: x_msScale = cycle(x_msScale, 4, up); break;
+        case MS_AUDIO: x_msAudio = !x_msAudio; break;
+        case MS_COLOR: x_msColor = cycle(x_msColor, 4, up); msColorHint(); break;
+        case MS_GRID: x_msGrid = !x_msGrid; break;
+        case MS_FREQT: x_msFreqT = cycle(x_msFreqT, 3, up); break;
+        case MS_LABEL: x_msLabel = !x_msLabel; break;
+        case MS_KNOB: x_msKnob = !x_msKnob; break;
+        default: return;
+      }
+      break;
+
+    case SPECTRUMSET:
+      switch (i) {
+        case SI_VIEW: x_spView = cycleSpectrumView(x_spView, up); break;
+        case SI_STEP: x_spStep = cycle(x_spStep, 3, up); break;
+        case SI_ZOOM: x_spZoom = cycle(x_spZoom, 4, up); break;
+        case SI_SCALE: x_spScale = cycle(x_spScale, 3, up); break;
+        case SI_PEAKS: x_spPeaks = cycle(x_spPeaks, 3, up); marksHint(x_spPeaks); break;
+        case SI_GRID: x_spGrid = !x_spGrid; break;
+        case SI_PAUSE: x_spPause = cycleList(x_spPause, spPauseOrder, sizeof(spPauseOrder), up); break;
+        case SI_AUDIO: x_spAudio = !x_spAudio; break;
+        default: return;
+      }
+      break;
+
+    case SPECTRUMAM:
+      switch (i) {
+        case AI_BAND: x_amBand = cycle(x_amBand, 4, up); break;
+        case AI_SWSPAN: x_swSpan = cycle(x_swSpan, 4, up); break;
+        case AI_SWSTEP: x_swStep = !x_swStep; break;
+        case AI_SPEED: x_amSpeed = cycle(x_amSpeed, 3, up); break;
+        case AI_VIEW: x_amView = cycleSpectrumView(x_amView, up); break;
+        case AI_SCALE: x_amScale = cycle(x_amScale, 3, up); break;
+        case AI_MARKS: x_amMarks = cycle(x_amMarks, 3, up); marksHint(x_amMarks); break;
+        case AI_AUTO: x_amAuto = cycle(x_amAuto, 4, up); break;
+        default: return;
+      }
+      break;
+
+    case SOUNDVIEW:
+      switch (i) {
+        case VI_SOUND:
+          x_sound = cycle(x_sound, SOUND_COUNT, up);
+          soundApply();                        // hear it at once
+          popupClearNotes();
+          popupNote(soundHint(x_sound), TR("только FM", "FM only"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case VI_THEME:
+          CurrentTheme = cycle(CurrentTheme % THEME_COUNT, THEME_COUNT, up);
+          doTheme();
+          popupRepaint(i);
+          return;
+        case VI_FONT:
+          x_uiFont = cycle(x_uiFont, UIFONT_COUNT, up);
+          uiSelectFont(x_uiFont);
+          UpdateFonts(0);                      // sprites that keep a font loaded
+          popupRepaint(i);                     // see the new font at once
+          fontHint();
+          return;
+        case VI_STEREO:
+          x_stereoIcon = cycle(x_stereoIcon, 3, up);
+          stereoPreview();
+          break;
+        case VI_RDSICON:
+          x_rdsIcon = !x_rdsIcon;
+          rdsPreview();
+          break;
+        case VI_BEEP:
+          x_keyBeep = cycle(x_keyBeep, 3, up);
+          extrasClick(false);                  // hear it
+          break;
+        case VI_ENCSENS:
+          x_encSens = cycle(x_encSens, 3, up);
+          encApply();
+          break;
+        case VI_ENCACC:
+          x_encAcc = !x_encAcc;
+          encApply();
+          break;
+        default: return;
+      }
+      break;
+
+    case THEMEEDIT:
+      if (i == TI_USE) {
+        if (CurrentTheme == THEME_CUSTOM) {
+          CurrentTheme = (themeBeforeCustom < THEME_CUSTOM) ? themeBeforeCustom : 0;
+        } else {
+          themeBeforeCustom = CurrentTheme;
+          CurrentTheme = THEME_CUSTOM;
+        }
+        doTheme();
+        popupRepaint(i);
+        return;
+      }
+      if (i >= TI_FIRSTCOLOR && i <= TI_LASTCOLOR) {
+        byte r = i - TI_FIRSTCOLOR;
+        x_custom[r] = cycle(x_custom[r] % X_PAL_N, X_PAL_N, up);
+        if (CurrentTheme == THEME_CUSTOM) {
+          doTheme();                          // live preview of the whole popup
+          popupRepaint(i);
+          themeHint();
+          return;
+        }
+        break;
+      }
+      return;
+
+    case MEMPAGE:                            // range of cells, clamped (1 .. 99, first <= last)
+      if (i == MI_ASKNAME) {
+        x_askName = !x_askName;
+      } else if (i == MI_SHOWNAME) {
+        x_showName = cycle(x_showName, 3, up);
+      } else if (i == MI_FROM) {
+        if (up && x_memFrom < x_memTo) x_memFrom++;
+        if (!up && x_memFrom > 0) x_memFrom--;
+      } else if (i == MI_TO) {
+        if (up && x_memTo < EE_PRESETS_CNT - 1) x_memTo++;
+        if (!up && x_memTo > x_memFrom) x_memTo--;
+      } else {
+        return;
+      }
+      break;
+
+    case EQPAGE:                             // clamped, no wrap-around; heard at once
+      if (i == EQ_BASS) {
+        if (up && x_eqBass > 0) x_eqBass--;
+        if (!up && x_eqBass < 4) x_eqBass++;
+      } else if (i == EQ_TREBLE) {
+        if (up && x_eqTreble < 5) x_eqTreble++;
+        if (!up && x_eqTreble > 0) x_eqTreble--;
+      } else {
+        return;
+      }
+      soundApply();
+      break;
+
+    case KEYS:
+      if (i <= KI_ENTER) {
+        x_keys[i] = nextAction(i, x_keys[i], up);
+        break;
+      }
+      return;
+
+    default:
+      return;
+  }
+  popupValue(i);
+}
+
+void extrasCloseItem() {
+  byte i = curItem();
+  switch (menupage) {
+    case CLOCKPAGE:
+      if (i == CK_SYNC) EEPROM.writeByte(EE_BYTE_X_CLOCKSYNC, x_clockSync);
+      else if (i == CK_CLOCKIDLE) EEPROM.writeByte(EE_BYTE_X_CLOCKIDLE, x_clockIdle);
+      else if (i == CK_CLOCKSEC) EEPROM.writeByte(EE_BYTE_X_CLOCKSEC, x_clockSec);
+      else break;
+      EEPROM.commit();
+      if (i == CK_SYNC) rds_clockold = "";     // the clock on the radio screen is drawn again
+      break;
+
+    case EXTRAS:
+      switch (i) {
+        case XI_SLEEP:
+          if (!sleepEdited) break;            // opened and closed without a change
+          sleepEdited = false;
+          if (sleepSel) {
+            sleepActiveMin = sleepSel;
+            sleepEnd = millis() + (unsigned long)sleepSel * 60000UL;
+            if (sleepEnd == 0) sleepEnd = 1;
+          } else {
+            sleepEnd = 0;
+            sleepActiveMin = 0;
+          }
+          if (sleepLastVol != 127 && !x_userMute) radio.setVolume(VolSet);
+          sleepLastVol = 127;
+          rds_clockold = "";
+          break;
+
+        case XI_NIGHT:
+          EEPROM.writeByte(EE_BYTE_X_NIGHTMODE, x_nightMode);
+          EEPROM.commit();
+          nightEvaluate(true, false);          // the menu is redrawn by the caller
+          break;
+
+        case XI_NIGHTLEVEL:
+          EEPROM.writeByte(EE_BYTE_X_NIGHTLEVEL, x_nightLevel);
+          EEPROM.commit();
+          setBacklightPWM(backlightFull());
+          break;
+
+        case XI_RUCLOCK:
+          EEPROM.writeByte(EE_BYTE_X_RUCLOCK, x_ruClock);
+          EEPROM.commit();
+          rds_clockold = "";
+          break;
+      }
+      break;
+
+    case SPECTRUMSET:
+      saveSpectrum();
+      break;
+
+    case MAINSPEC:
+      msSaveSettings();
+      break;
+
+    case DXHPAGE:
+      if (i == DH_NOTIFY) dxhSave();
+      else if (i == DH_CLEAR) {
+        if (dxhClearArm) dxhClear();
+        dxhClearArm = false;
+      } else dxhSaveSettings();
+      break;
+
+    case SPECTRUMAM:
+      saveAM();
+      break;
+
+    case SOUNDVIEW:
+      switch (i) {
+        case VI_SOUND:
+          EEPROM.writeByte(EE_BYTE_X_SOUND, x_sound);
+          break;
+        case VI_THEME:
+          EEPROM.writeByte(EE_BYTE_CURRENTTHEME, CurrentTheme);
+          break;
+        case VI_FONT:
+          EEPROM.writeByte(EE_BYTE_X_UIFONT, x_uiFont);
+          break;
+        case VI_STEREO:
+          EEPROM.writeByte(EE_BYTE_X_STEREOICON, x_stereoIcon);
+          break;
+        case VI_RDSICON:
+          EEPROM.writeByte(EE_BYTE_X_RDSICON, x_rdsIcon);
+          break;
+        case VI_BEEP:
+          EEPROM.writeByte(EE_BYTE_X_KEYBEEP, x_keyBeep);
+          break;
+        case VI_ENCSENS:
+          EEPROM.writeByte(EE_BYTE_X_ENCSENS, x_encSens);
+          break;
+        case VI_ENCACC:
+          EEPROM.writeByte(EE_BYTE_X_ENCACC, x_encAcc);
+          break;
+      }
+      EEPROM.commit();
+      break;
+
+    case THEMEEDIT:
+      if (i == TI_USE) {
+        EEPROM.writeByte(EE_BYTE_CURRENTTHEME, CurrentTheme);
+        EEPROM.commit();
+      } else if (i >= TI_FIRSTCOLOR && i <= TI_LASTCOLOR) {
+        customSave();
+      }
+      break;
+
+    case KEYS:
+      saveKeys();
+      break;
+
+    case EQPAGE:
+      if (i == EQ_BASS || i == EQ_TREBLE) saveEq();
+      break;
+
+    case MEMPAGE:
+      if (i == MI_ASKNAME) {
+        EEPROM.writeByte(EE_BYTE_X_ASKNAME, x_askName);
+        EEPROM.commit();
+      }
+      if (i == MI_SHOWNAME) {
+        EEPROM.writeByte(EE_BYTE_X_SHOWNAME, x_showName);
+        EEPROM.commit();
+      }
+      if (i == MI_FROM || i == MI_TO) {
+        EEPROM.writeByte(EE_BYTE_X_MEMFROM, x_memFrom);
+        EEPROM.writeByte(EE_BYTE_X_MEMTO, x_memTo);
+        EEPROM.commit();
+      }
+      break;
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  Actions for the assignable keys and the quick menu
+// ---------------------------------------------------------------------------
+static bool onRadioScreen() {
+  return !menu && !screenmute && !screensavertriggered && !BWtune && !freqkeypadtune && !freqBandPicker &&
+         !scandxmode && !seek && !advancedRDS && !afscreen && !rdsstatscreen;
+}
+
+// the low battery box of the original firmware: not over the screens of the mod
+// (spectrum, big clock, quick menu, signal monitor) - a key press would rebuild
+// the radio screen under them
+bool extrasModScreenOpen() {
+  return spectrumActive || bigClockActive || qmActive || monActive || serviceActive;
+}
+
+// v1.3.1: the idle clock also comes on when the screensaver has dimmed the
+// screen or switched it off (bigClockOpen() wakes it). A screen switched off by
+// hand (key, quick menu) or by XDR-GTK stays dark.
+static bool idleClockAllowed() {
+  if (screenmute && !screensavertriggered) return false;
+  if (screensavertriggered && x_screenOffByHand) return false;
+  return !menu && !BWtune && !freqkeypadtune && !freqBandPicker && !scandxmode && !seek &&
+         !advancedRDS && !afscreen && !rdsstatscreen;
+}
+
+// screen off by a key, the quick menu or a long BAND press
+void extrasScreenOffByHand() {
+  screensavertriggered = true;
+  MuteScreen(1);
+  x_screenOffByHand = true;
+}
+
+static void sleepToggle30() {
+  if (sleepEnd) {
+    sleepEnd = 0;
+    sleepActiveMin = 0;
+    if (sleepLastVol != 127 && !x_userMute) radio.setVolume(VolSet);
+    sleepLastVol = 127;
+  } else {
+    sleepActiveMin = 30;
+    sleepEnd = millis() + 30UL * 60000UL;
+    if (sleepEnd == 0) sleepEnd = 1;
+  }
+  rds_clockold = "";
+}
+
+static void muteSet(bool on) {
+  x_userMute = on;
+  alarmRamp = false;
+  radio.setVolume(on ? -59 : VolSet);        // -59 dB: lowest volume the tuner takes
+  bellDirty = true;
+}
+
+static void lockOn() {
+  x_keyLocked = true;
+  bellDirty = true;
+  showNotice(TR("БЛОКИРОВКА", "KEYS LOCKED"), TR("снять: держите MODE 2 с", "unlock: hold MODE 2 s"), 3000);
+}
+
+static void brightNext() {
+  static const byte steps[] = {10, 25, 50, 75, 100};
+  byte n = sizeof(steps), pos = 0;
+  for (byte k = 0; k < n; k++) if (steps[k] <= ContrastSet) pos = k;
+  ContrastSet = steps[(pos + 1) % n];
+  setBacklightPWM(backlightFull());
+  EEPROM.writeByte(EE_BYTE_CONTRASTSET, ContrastSet);
+  EEPROM.commit();
+}
+
+static void themeNext() {
+  CurrentTheme = (CurrentTheme + 1) % THEME_COUNT;
+  EEPROM.writeByte(EE_BYTE_CURRENTTHEME, CurrentTheme);
+  EEPROM.commit();
+  doTheme();
+}
+
+static void soundNext() {
+  x_sound = (x_sound + 1) % SOUND_COUNT;
+  EEPROM.writeByte(EE_BYTE_X_SOUND, x_sound);
+  EEPROM.commit();
+  soundApply();
+}
+
+// ---- previous station: the last station that played for 3 s or longer --------
+static byte x_curBand = 0xFF, x_prevBand = 0xFF, x_candBand = 0xFF;
+static unsigned int x_curFreq = 0, x_prevFreq = 0, x_candFreq = 0;
+static unsigned long x_candSince = 0;
+
+static void prevTrack() {
+  if (spSweepingNow()) return;
+  recentNamePS();
+  byte b = band;
+  unsigned int f = bandFrequency(b);
+  if (b == x_curBand && f == x_curFreq) {
+    x_candBand = 0xFF;
+    return;
+  }
+  if (b != x_candBand || f != x_candFreq) {
+    x_candBand = b;
+    x_candFreq = f;
+    x_candSince = millis();
+    return;
+  }
+  if (millis() - x_candSince >= 3000) {
+    if (x_curBand != 0xFF) {
+      x_prevBand = x_curBand;
+      x_prevFreq = x_curFreq;
+    }
+    x_curBand = b;
+    x_curFreq = f;
+    x_candBand = 0xFF;
+    if (!scandxmode && !seek) recentPush(b, f);   // v1.3.1: list of recent stations (not the stops of a scan)
+  }
+}
+
+static bool prevValid() {
+  return x_prevBand != 0xFF && frequencyValidForBand(x_prevBand, x_prevFreq);
+}
+
+static String prevText() {
+  if (!prevValid()) return TR("нет", "none");
+  return stationText(x_prevBand, x_prevFreq);
+}
+
+static void prevStation() {
+  if (!prevValid()) {
+    showNotice(TR("НАЗАД", "PREVIOUS"), TR("пока нет предыдущей станции", "no previous station yet"), 2000);
+    return;
+  }
+  byte b = x_prevBand;
+  unsigned int f = x_prevFreq;
+  x_prevBand = x_curBand;                   // pressing again goes back
+  x_prevFreq = x_curFreq;
+  x_curBand = b;
+  x_curFreq = f;
+  x_candBand = 0xFF;
+  switch (b) {
+    case BAND_FM: frequency = f; break;
+    case BAND_OIRT: frequency_OIRT = f; break;
+    case BAND_LW: frequency_LW = f; break;
+    case BAND_MW: frequency_MW = f; break;
+    case BAND_SW: frequency_SW = f; break;
+  }
+  band = b;
+  leave = false;
+  BuildDisplay();
+  SelectBand();
+  store = true;
+  tuningtimer = millis();
+}
+
+static void quickStoreStation() {
+  unsigned int f = bandFrequency(band);
+  int freeCell = -1;
+  for (byte i = 0; i < EE_PRESETS_CNT; i++) {
+    if (!memCellEmpty(i) && presets[i].band == band && presets[i].frequency == f) {
+      showNotice(TR("УЖЕ В ПАМЯТИ", "ALREADY STORED"), stationText(band, f) + TR("  ·  ячейка ", "  ·  cell ") + String(i + 1), 2500);
+      return;
+    }
+    if (freeCell < 0 && memCellEmpty(i)) freeCell = i;
+  }
+  if (freeCell < 0) {
+    showNotice(TR("ПАМЯТЬ ЗАПОЛНЕНА", "MEMORY FULL"), TR("ничего не перезаписано", "nothing was overwritten"), 2500);
+    return;
+  }
+  StoreMemoryPos((byte)freeCell);
+  showNotice(TR("СОХРАНЕНО", "STORED"), stationText(band, f) + TR("  ·  ячейка ", "  ·  cell ") + String(freeCell + 1), 2500);
+}
+
+// run an action on the radio screen
+static void runAction(byte a) {
+  switch (a) {
+    case KA_TUNEMODE: doTuneMode(); break;
+    case KA_MENU: openMainMenu(); break;
+    case KA_SPECTRUM: spectrumStart(); break;
+    case KA_SLEEP30:
+      sleepToggle30();
+      showNotice(TR("ТАЙМЕР СНА", "SLEEP TIMER"), sleepEnd ? TR("30 минут", "30 minutes") : txtOff(), 2500);
+      break;
+    case KA_NIGHT:
+      x_nightMode = nightActive ? 0 : 1;
+      EEPROM.writeByte(EE_BYTE_X_NIGHTMODE, x_nightMode);
+      EEPROM.commit();
+      nightEvaluate(true, true);
+      break;
+    case KA_STEREO:
+      if (band < BAND_GAP) doStereoToggle();
+      break;
+    case KA_SCREENOFF:
+      extrasScreenOffByHand();
+      break;
+    case KA_STANDBY: deepSleep(); break;
+    case KA_RDS:
+      if (band < BAND_GAP) {
+        leave = true;
+        BuildAdvancedRDS();
+      }
+      break;
+    case KA_QUICK: qmOpen(); break;
+    case KA_MUTE:
+      muteSet(!x_userMute);
+      showNotice(TR("ЗВУК", "AUDIO"), x_userMute ? TR("выключен", "muted") : TR("включён", "on"), 1500);
+      break;
+    case KA_PREV: prevStation(); break;
+    case KA_LOCK: lockOn(); break;
+    case KA_SOUND:
+      soundNext();
+      showNotice(soundName(x_sound), soundHint(x_sound), 2000);
+      break;
+    case KA_THEME:
+      themeNext();
+      redrawCurrentScreen();
+      showNotice(TR("ТЕМА", "THEME"), Theme[CurrentTheme], 1500);
+      break;
+    case KA_CLOCK: bigClockOpen(); break;
+    case KA_BW: BWSelectorOpen(); break;     // 1.5.1: the v2.20.12 selector (preview, push = OK, MODE = back)
+    case KA_BAND: doBandToggle(); break;
+    case KA_BRIGHT:
+      brightNext();
+      showNotice(TR("ЯРКОСТЬ", "BRIGHTNESS"), String(ContrastSet) + " %", 1500);
+      break;
+    case KA_RECENT: recentOpen(); break;
+    case KA_DXHUNT: dxhOpen(); break;
+    case KA_STORE: quickStoreStation(); break;
+    default:
+      break;
+  }
+}
+
+void extrasModeAction(bool longPress) {
+  runAction(x_keys[longPress ? KEYSLOT_MODE_LONG : KEYSLOT_MODE_SHORT]);
+}
+
+// ---------------------------------------------------------------------------
+//  v1.4: double tap on AUTO (the MAN / AUTO / MEM column) = BAND mode on SW,
+//  like in the Megatron firmware: "BAND" lights up and the knob steps through
+//  the broadcast bands (120 m ... 11 m). The base firmware has this mode
+//  (encoder press on SW), it was out of reach. The first tap acts at once as
+//  before; a second one within 0.5 s takes it back and switches BAND on / off.
+// ---------------------------------------------------------------------------
+extern byte showSWMIBand, nowToggleSWMIBand;
+static unsigned long tmTapT = 0;
+static byte tmBefore = 0;
+
+// after the first tap was handled (tune mode changed and saved)
+void extrasTuneModeTapped() {
+  tmTapT = millis();
+}
+
+// v1.4.1: BAND on / off (SW broadcast bands, the knob picks 120 m ... 11 m)
+static void tmSetBand(bool on) {
+  nowToggleSWMIBand = on ? 1 : 0;
+  if (on) showSWMIBand = 1;
+  tunemode = on ? TUNE_MI_BAND : TUNE_AUTO;
+  if (memorystore) memorystore = false;
+  EEPROM.writeByte(EE_BYTE_BANDAUTOSW, nowToggleSWMIBand);
+  EEPROM.writeByte(EE_BYTE_SHOWSWMIBAND, showSWMIBand);
+  EEPROM.writeByte(EE_BYTE_TUNEMODE, tunemode);
+  EEPROM.commit();
+  if (!screenmute) {
+    tftPrint(ACENTER, "AUTO", 22, 60, BackgroundColor, BackgroundColor, 16);
+    tftPrint(ACENTER, "BAND", 22, 60, BackgroundColor, BackgroundColor, 16);
+  }
+  ShowTuneMode();
+  ShowMemoryPos();
+  ShowFreq(0);
+  if (on) showNotice("BAND", TR("ручка выбирает КВ-диапазоны", "the knob picks the SW bands"), 1500);
+}
+
+bool extrasTuneModeTap() {
+  unsigned long now = millis();
+  if (tmTapT == 0 || now - tmTapT > 700) {   // v1.4.1: 0.5 s was too short for many fingers
+    tmTapT = 0;
+    tmBefore = tunemode;
+    return false;
+  }
+  tmTapT = 0;
+  if (band != BAND_SW) {
+    showNotice("BAND", TR("поддиапазоны - на КВ (SW)", "broadcast bands: on SW"), 1800);
+    return true;
+  }
+  tmSetBand(tmBefore != TUNE_MI_BAND);
+  return true;
+}
+
+// v1.4.1: a long touch on MAN / AUTO / BAND on SW switches BAND (it opened the
+// quick menu). Other bands and other places: the quick menu as before.
+static bool tmLongTouch(uint16_t x, uint16_t y) {
+  if (band != BAND_SW || tunemode == TUNE_MEM) return false;
+  if (qmActive || spectrumActive || bigClockActive || monActive || !onRadioScreen()) return false;
+  if (!(x < 30 && y > 25 && y < 90)) return false;
+  extrasClick(false);
+  tmTapT = 0;
+  tmSetBand(tunemode != TUNE_MI_BAND);
+  return true;
+}
+
+// v1.4: the DX key of the DP-666 (not in a digit entry: that one it cancels)
+bool extrasDxAction() {
+  byte a = x_keys[KEYSLOT_DX];
+  if (a == KA_DEFAULT) return false;          // original: the DX scanner menu
+  runAction(a);
+  return true;
+}
+
+void extrasEnterAction() {
+  runAction(x_keys[KEYSLOT_ENTER]);
+}
+
+bool extrasLongPress(byte slot) {
+  if (slot >= KEYSLOT_COUNT) return false;
+  byte a = x_keys[slot];
+  if (a == KA_DEFAULT) return false;          // original function of the key
+  runAction(a);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+//  First setup: runs once after flashing (or after a reset of all settings)
+//  and from the mod menu. Language, receiver model, theme, sound profile,
+//  time zone and (touch model) touch calibration. Works with the knob and
+//  the keys as well as with touch. It runs as a loop of its own, the radio
+//  keeps playing, so theme and sound can be judged at once.
+// ---------------------------------------------------------------------------
+enum { WZ_INTRO = 0, WZ_SCREEN, WZ_KNOB, WZ_LANG, WZ_MODEL, WZ_THEME, WZ_SOUND, WZ_TZ, WZ_CAL, WZ_COUNT };
+static byte wzCal = 0;                       // calibration step: 0 skip, 1 calibrate
+
+static byte wzSteps() {
+  return hardwaremodel == PORTABLE_TOUCH_ILI9341 ? WZ_COUNT : WZ_COUNT - 1;
+}
+
+static const char* wzTitle(byte s) {
+  switch (s) {
+    case WZ_INTRO: return MOD_NAME " " MOD_VERSION;
+    case WZ_SCREEN: return TR("Экран", "Screen");
+    case WZ_KNOB: return TR("Энкодер", "Knob");
+    case WZ_LANG: return TR("Язык", "Language");
+    case WZ_MODEL: return TR("Модель приёмника", "Receiver model");
+    case WZ_THEME: return TR("Тема оформления", "Colour theme");
+    case WZ_SOUND: return TR("Звуковой режим", "Sound profile");
+    case WZ_TZ: return TR("Часовой пояс", "Time zone");
+    default: return TR("Калибровка тача", "Touch calibration");
+  }
+}
+
+static const char* wzModelName(byte m) {
+  switch (m) {
+    case BASE_ILI9341: return TR("Стационарная", "Base");
+    case PORTABLE_ILI9341: return TR("Портативная", "Portable");
+    default: return TR("Портативная + тач", "Portable + touch");
+  }
+}
+
+static const char* tzCity(int8_t o) {
+  switch (o) {
+    case 0: return TR("Лондон, Лиссабон", "London, Lisbon");
+    case 1: return TR("Берлин, Париж, Варшава", "Berlin, Paris, Warsaw");
+    case 2: return TR("Калининград, Киев, Минск", "Kaliningrad, Kyiv, Helsinki");
+    case 3: return TR("Москва, Санкт-Петербург", "Moscow, Istanbul");
+    case 4: return TR("Самара, Ижевск", "Samara, Dubai");
+    case 5: return TR("Екатеринбург, Пермь, Уфа", "Yekaterinburg, Tashkent");
+    case 6: return TR("Омск, Алматы", "Omsk, Almaty");
+    case 7: return TR("Новосибирск, Красноярск", "Novosibirsk, Bangkok");
+    case 8: return TR("Иркутск, Пекин", "Irkutsk, Beijing");
+    case 9: return TR("Якутск, Чита, Токио", "Yakutsk, Tokyo");
+    case 10: return TR("Владивосток, Хабаровск", "Vladivostok, Sydney");
+    case 11: return TR("Магадан, Сахалин", "Magadan, Sakhalin");
+    case 12: return TR("Камчатка, Чукотка", "Kamchatka, Auckland");
+    default: return "";
+  }
+}
+
+// screen orientation / colours and knob direction (applied at once)
+// 1.5.1: through ApplyScreenFlip() of v2.20.12, which turns the touch calibration
+// with the picture (a 180 degree turn reverses both touch axes)
+void ApplyScreenFlip(byte flipped);
+void SetDisplayRotation();
+static void wzApplyScreen(byte flip) {
+  ApplyScreenFlip(flip);
+  SetDisplayRotation();
+  tft.invertDisplay(!invertdisplay);
+}
+
+static String wzValue(byte s) {
+  switch (s) {
+    case WZ_SCREEN: {
+        bool flipped = (displayflip != MOD_DEF_FLIP), inv = ((invertdisplay ? 1 : 0) != MOD_DEF_INVERT);
+        if (RU()) return String(flipped ? (inv ? "Перевёрн." : "Перевёрнуто") : "Прямо") + (inv ? " + инв." : "");
+        return String(flipped ? "Flipped" : "Normal") + (inv ? " + inv." : "");
+      }
+    case WZ_KNOB: return rotarymode == MOD_DEF_ROTARY ? TR("Обычное", "Normal") : TR("Обратное", "Reversed");
+    case WZ_LANG: return textUI(0);
+    case WZ_MODEL: return wzModelName(hardwaremodel);
+    case WZ_THEME: return Theme[CurrentTheme % THEME_COUNT];
+    case WZ_SOUND: return soundName(x_sound);
+    case WZ_TZ: return String("UTC") + (NTPoffset >= 0 ? "+" : "") + String(NTPoffset);
+    default: return wzCal ? TR("Откалибровать", "Calibrate") : TR("Пропустить", "Skip");
+  }
+}
+
+static void wzHints(byte s) {
+  // redraw only the band of rows behind the hints
+  uiPanelRows(tft, 3, 28, 314, 210, ui_pTop, ui_pMid, ui_pBot, 130, 178);
+  tft.drawFastVLine(3, 130, 48, ui_border);
+  tft.drawFastVLine(316, 130, 48, ui_border);
+  const char *h1 = "", *h2 = "";
+  switch (s) {
+    case WZ_SCREEN:
+      h1 = TR("Выберите, где картинка ровная,", "Pick the one with an upright picture");
+      h2 = TR("а цвета не в негативе", "and colours that are not negative");
+      break;
+    case WZ_KNOB:
+      h1 = TR("Поверните вправо: значение должно", "Turn right: the value should go");
+      h2 = TR("идти вперёд. Если назад - смените", "forward. If it goes back, change it");
+      break;
+    case WZ_LANG:
+      h1 = TR("Язык всех меню", "Language of all menus");
+      h2 = TR("Тексты " MOD_NAME ": рус. или англ.", MOD_NAME " texts: Russian or English");
+      break;
+    case WZ_MODEL:
+#ifdef DEEPELEC_DP_66X
+      h1 = TR("DP-666 - портативная с тачем", "DP-666 is portable with touch");
+      h2 = TR("Без тача: меню списком, всё кнопками", "Without touch: list menus, keys only");
+#else
+      h1 = TR("Синие платы и др.: портативная,", "Blue boards etc.: portable,");
+      h2 = TR("тач - только если экран сенсорный", "touch only with a touch screen");
+#endif
+      break;
+    case WZ_THEME:                            // a sample in the theme's own colours
+      tftPrint(ACENTER, TR("103.80 МГц", "103.80 MHz"), 110, 136, FreqColor, FreqColorSmooth, 28);
+      tftPrint(ACENTER, "RDS", 246, 144, RDSColor, RDSColorSmooth, 16);
+      return;
+    case WZ_SOUND:
+      h1 = soundHint(x_sound);
+      h2 = TR("Слышно сразу, только FM", "You hear it at once, FM only");
+      break;
+    case WZ_TZ:
+      h1 = tzCity(NTPoffset);
+      h2 = TR("Для часов, будильника и ночи", "For clock, alarm and night mode");
+      break;
+    case WZ_CAL:
+      h1 = TR("Если тач промахивается -", "If touches miss,");
+      h2 = TR("откалибруйте: нажмите на 4 угла", "calibrate: touch the 4 corners");
+      break;
+  }
+  tftPrint(ACENTER, h1, 160, 136, SecondaryColor, SecondaryColorSmooth, 16);
+  tftPrint(ACENTER, h2, 160, 156, SecondaryColor, SecondaryColorSmooth, 16);
+}
+
+static void wzValueBox(byte s) {
+  uiPanel(tft, 16, 78, 288, 48, ui_qTop, ui_qMid, ui_qBot, ui_qBorder, 2);
+  tft.fillTriangle(38, 90, 38, 114, 26, 102, PrimaryColor);
+  tft.fillTriangle(282, 90, 282, 114, 294, 102, PrimaryColor);
+  tftPrint(ACENTER, wzValue(s), 160, 88, PrimaryColor, PrimaryColorSmooth, 28);
+}
+
+// short description of the mod (first page of the first setup)
+static void wzIntro() {
+  static const char* const ru[] = {
+    "Это модификация, а не новая прошивка:",
+    "русская версия TEF6686_ESP32 (PE5PVB)",
+    "для " MOD_RX " с новыми функциями: сон,",
+    "будильник, ночной режим, спектр с RDS,",
+    "быстрое меню, большие часы, свои темы."
+  };
+  static const char* const en[] = {
+    "This is a modification, not new firmware:",
+    "a Russian version of TEF6686_ESP32 (PE5PVB)",
+    "for the " MOD_RX " with new features: sleep,",
+    "alarm, night mode, spectrum with RDS,",
+    "quick menu, big clock, own themes."
+  };
+  for (byte k = 0; k < 5; k++) tftPrint(ACENTER, RU() ? ru[k] : en[k], 160, 70 + k * 17, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ACENTER, TR("Автор: " MOD_AUTHOR, "Author: " MOD_AUTHOR), 160, 153, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ACENTER, TR("Разработчики: " MOD_COAUTHOR ", " MOD_DEVELOPER, "Developers: " MOD_COAUTHOR ", " MOD_DEVELOPER), 160, 170, PrimaryColor, PrimaryColorSmooth, 16);
+}
+
+static void wzDraw(byte s, bool full) {
+  if (s == WZ_INTRO) full = true;
+  if (full) {
+    uiMenuBg(tft, 0, 0);
+    tftPrint(ALEFT, TR("ПЕРВАЯ НАСТРОЙКА", "FIRST SETUP"), 10, 6, PrimaryColor, PrimaryColorSmooth, 16);
+    tftPrint(ARIGHT, String(s + 1) + " / " + String(wzSteps()), 310, 6, ActiveColor, ActiveColorSmooth, 16);
+    tftPrint(ACENTER, wzTitle(s), 160, 38, ActiveColor, ActiveColorSmooth, 28);
+    bool last = (s + 1 >= wzSteps());
+    if (hardwaremodel == PORTABLE_TOUCH_ILI9341) {
+      uiButton(tft, 14, 182, 120, 40);
+      tftPrint(ACENTER, TR("< Назад", "< Back"), 74, 192, s ? ActiveColor : GreyoutColor, ui_bMid, 16);
+      uiButton(tft, 186, 182, 120, 40);
+      tftPrint(ACENTER, last ? TR("Готово", "Done") : TR("Далее >", "Next >"), 246, 192, PrimaryColor, ui_bMid, 16);
+    } else {
+      tftPrint(ACENTER, TR("Энкодер - выбор, нажать - далее", "Knob: choose, press: next"), 160, 186, ActiveColor, ActiveColorSmooth, 16);
+      tftPrint(ACENTER, TR("MODE - назад", "MODE - back"), 160, 206, GreyoutColor, BackgroundColor, 16);
+    }
+  }
+  if (s == WZ_INTRO) {
+    wzIntro();
+    return;
+  }
+  wzValueBox(s);
+  wzHints(s);
+}
+
+static bool wzPressed(int pin) {
+  if (pin < 0 || digitalRead(pin) != LOW) return false;
+  delay(20);
+  if (digitalRead(pin) != LOW) return false;
+  unsigned long t0 = millis();
+  while (digitalRead(pin) == LOW && millis() - t0 < 5000) delay(10);
+  return true;
+}
+
+// 0 nothing, +1 / -1 change the value, +2 next step, -2 back
+static int wzInput() {
+  if (rotary != 0) {
+    int r = rotary;
+    rotary = 0;
+    return (r == -1) ? 1 : -1;               // -1 is "up" in this firmware
+  }
+  if (wzPressed(x_pinRot) || wzPressed(x_pinBW)) return 2;
+  if (wzPressed(x_pinMode) || wzPressed(x_pinBand)) return -2;
+  if (hardwaremodel == PORTABLE_TOUCH_ILI9341 && tft.getTouchRawZ() > 100) {
+    uint16_t x = 0, y = 0;
+    bool ok = tft.getTouch(&x, &y);
+    unsigned long t0 = millis();
+    while (tft.getTouchRawZ() > 100 && millis() - t0 < 5000) delay(10);   // act on release
+    delay(30);
+    if (!ok) return 0;
+    if (y >= 70 && y <= 134) {
+      if (x < 110) return -1;
+      if (x > 210) return 1;
+    }
+    if (y >= 176 && y <= 228) {
+      if (x < 140) return -2;
+      if (x > 180) return 2;
+    }
+  }
+  return 0;
+}
+
+static void wzCalibrate() {
+  tft.fillScreen(BackgroundColor);
+  tftPrint(ACENTER, TR("Калибровка тача", "Touch calibration"), 160, 70, ActiveColor, ActiveColorSmooth, 28);
+  tftPrint(ACENTER, TR("нажимайте на углы со стрелками", "touch the corners with arrows"), 160, 110, SecondaryColor, SecondaryColorSmooth, 16);
+  delay(1200);
+  tft.calibrateTouch(TouchCalData, PrimaryColor, BackgroundColor, 30);
+  EEPROM.writeUInt(EE_UINT16_CALTOUCH1, TouchCalData[0]);
+  EEPROM.writeUInt(EE_UINT16_CALTOUCH2, TouchCalData[1]);
+  EEPROM.writeUInt(EE_UINT16_CALTOUCH3, TouchCalData[2]);
+  EEPROM.writeUInt(EE_UINT16_CALTOUCH4, TouchCalData[3]);
+  EEPROM.writeUInt(EE_UINT16_CALTOUCH5, TouchCalData[4]);
+  EEPROM.commit();
+  tft.setTouch(TouchCalData);
+}
+
+// start with all keys and the screen released (a screen may be opened by a key press)
+static void wzWaitRelease() {
+  unsigned long t0 = millis();
+  while (millis() - t0 < 3000 &&
+         ((x_pinRot >= 0 && digitalRead(x_pinRot) == LOW) || (x_pinMode >= 0 && digitalRead(x_pinMode) == LOW) ||
+          (x_pinBW >= 0 && digitalRead(x_pinBW) == LOW) || (x_pinBand >= 0 && digitalRead(x_pinBand) == LOW) ||
+          (hardwaremodel == PORTABLE_TOUCH_ILI9341 && tft.getTouchRawZ() > 100))) delay(10);
+  rotary = 0;
+}
+
+static void firstSetup(bool afterReset) {
+  wzWaitRelease();
+  setBacklightPWM(backlightFull());
+
+  byte s = 0;
+  wzCal = afterReset ? 1 : 0;                // after a reset the touch calibration is the default one
+  wzDraw(s, true);
+  for (;;) {
+    int in = wzInput();
+    if (in == 0) {
+      delay(5);
+      continue;
+    }
+    if (in == 1 || in == -1) {
+      bool up = (in == 1);
+      switch (s) {
+        case WZ_SCREEN: {
+            // 4 combinations: orientation x colours
+            byte idx = (displayflip ? 1 : 0) | (invertdisplay ? 2 : 0);
+            idx = cycle(idx, 4, up);
+            invertdisplay = (idx & 2) != 0;
+            wzApplyScreen(idx & 1);
+            wzDraw(s, true);
+            break;
+          }
+        case WZ_KNOB:
+          rotarymode = rotarymode ? 0 : 1;
+          rotary = 0;
+          wzDraw(s, false);
+          break;
+        case WZ_LANG:
+          language = up ? (language + 1) % language_totalnumber : (language + language_totalnumber - 1) % language_totalnumber;
+          wzDraw(s, true);
+          break;
+        case WZ_MODEL:
+          hardwaremodel = cycle(hardwaremodel % 3, 3, up);
+          wzDraw(s, true);                    // the buttons below and the step count change
+          break;
+        case WZ_THEME:
+          CurrentTheme = cycle(CurrentTheme % THEME_COUNT, THEME_COUNT, up);
+          doTheme();
+          wzDraw(s, true);
+          break;
+        case WZ_SOUND:
+          x_sound = cycle(x_sound, SOUND_COUNT, up);
+          soundApply();
+          wzDraw(s, false);
+          break;
+        case WZ_TZ:
+          if (up) NTPoffset = (NTPoffset >= 12) ? -12 : NTPoffset + 1;
+          else NTPoffset = (NTPoffset <= -12) ? 12 : NTPoffset - 1;
+          wzDraw(s, false);
+          break;
+        case WZ_CAL:
+          wzCal = !wzCal;
+          wzDraw(s, false);
+          break;
+      }
+    } else if (in == -2) {
+      if (s > 0) {
+        s--;
+        wzDraw(s, true);
+      }
+    } else {
+      if (s == WZ_CAL && wzCal) {
+        wzCalibrate();
+        wzCal = 0;
+      }
+      if (s + 1 >= wzSteps()) break;
+      s++;
+      wzDraw(s, true);
+    }
+  }
+
+  EEPROM.writeByte(EE_BYTE_LANGUAGE, language);
+  EEPROM.writeByte(EE_BYTE_HARDWARE_MODEL, hardwaremodel);
+  EEPROM.writeByte(EE_BYTE_CURRENTTHEME, CurrentTheme);
+  EEPROM.writeByte(EE_BYTE_X_SOUND, x_sound);
+  EEPROM.writeByte(EE_BYTE_NTPOFFSET, NTPoffset);
+  EEPROM.writeByte(EE_BYTE_DISPLAYFLIP, displayflip);
+  EEPROM.writeByte(EE_BYTE_INVERTDISPLAY, invertdisplay);
+  EEPROM.writeByte(EE_BYTE_ROTARYMODE, rotarymode);
+  EEPROM.writeByte(EE_BYTE_X_WIZARD, X_WIZARD_DONE);
+  EEPROM.commit();
+  rds_clockold = "";
+
+  uiMenuBg(tft, 0, 0);
+  tftPrint(ACENTER, TR("ПЕРВАЯ НАСТРОЙКА", "FIRST SETUP"), 160, 6, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ACENTER, TR("Готово!", "Done!"), 160, 90, PrimaryColor, PrimaryColorSmooth, 28);
+  tftPrint(ACENTER, TR("Всё это можно поменять потом:", "All of it can be changed later:"), 160, 136, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ACENTER, TR("Меню - " MOD_NAME " - Первая настройка", "Menu - " MOD_NAME " - First setup"), 160, 156, SecondaryColor, SecondaryColorSmooth, 16);
+  delay(1500);
+  rotary = 0;
+  touch_detect = false;
+  firstTouchHandled = false;
+}
+
+// "Сбросить всё": all settings back to the defaults, restart, first setup
+static void confirmReset() {
+  wzWaitRelease();
+  uiMenuBg(tft, 0, 0);
+  tftPrint(ALEFT, TR("СБРОС НАСТРОЕК", "RESET"), 10, 6, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ACENTER, TR("Сбросить всё?", "Reset everything?"), 160, 40, SignificantColor, SignificantColorSmooth, 28);
+  tftPrint(ACENTER, TR("Все настройки, станции в памяти,", "All settings, memory channels,"), 160, 84, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ACENTER, TR("журнал, темы и клавиши - заводские.", "logbook, themes, keys - defaults."), 160, 102, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ACENTER, TR("Приёмник перезагрузится, потом

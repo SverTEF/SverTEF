@@ -1,0 +1,869 @@
+turn TR("Своя тема", "Own theme");
+      if (i == TI_RESET) return TR("Сбросить цвета", "Reset colours");
+      if (i >= TI_FIRSTCOLOR && i <= TI_LASTCOLOR) return colorRoleName(i - TI_FIRSTCOLOR);
+      break;
+
+    case EQPAGE:
+      switch (i) {
+        case EQ_BASS: return TR("Низкие частоты", "Low frequencies");
+        case EQ_TREBLE: return TR("Высокие частоты", "High frequencies");
+        case EQ_RESET: return TR("Сбросить", "Reset");
+      }
+      break;
+
+    case KEYS:
+      switch (i) {
+        case KI_MODESHORT: return TR("MODE - короткое", "MODE - short");
+        case KI_MODELONG: return TR("MODE - долгое", "MODE - long");
+        case KI_BWLONG: return TR("BW - долгое", "BW - long");
+        case KI_BANDLONG: return TR("BAND - долгое", "BAND - long");
+        case KI_ROTLONG: return TR("Энкодер - долгое", "Knob - long");
+        case KI_ZEROLONG: return TR("Кнопка 0 - долгое", "Key 0 - long");
+        case KI_DX: return TR("Кнопка DX", "DX key");
+        case KI_ENTER: return TR("Enter на радио и в спектре", "Enter on radio/spectrum");
+        case KI_RESET: return TR("Сбросить клавиши", "Reset keys");
+      }
+      break;
+  }
+  return "";
+}
+
+static String itemValue(byte i, bool popup) {
+  switch (menupage) {
+    case CLOCKPAGE:
+      switch (i) {
+        case CK_SET: return clockValid() ? localTimeText() : String(TR("не установлены", "not set"));
+        case CK_SYNC: return clockSyncName(x_clockSync);
+        case CK_NOW: return clockSourceText();
+        case CK_CLOCKIDLE:
+          if (x_clockIdle == 0) return txtOff();
+          return String(TR("через ", "after ")) + String(x_clockIdle) + TR(" мин", " min");
+        case CK_CLOCKSEC: return x_clockSec ? txtOn() : txtOff();
+        case CK_CLOCK: return TR("открыть", "open");
+      }
+      break;
+
+    case MODHUB:
+      switch (i) {
+        case HUB_EXTRAS: return TR("сон, ночь, часы", "sleep, night, clock");
+        case HUB_SOUND: return soundName(x_sound);
+        case HUB_EQ: return eqSummary();
+        case HUB_THEME: return CurrentTheme == THEME_CUSTOM ? TR("включена", "active") : TR("выключена", "not active");
+        case HUB_KEYS: return TR("переназначение", "remapping");
+        case HUB_WIZARD: return TR("экран, язык, тема", "screen, language, theme");
+        case HUB_INFO: return MOD_VERSION;
+        case HUB_SERVICE: return TR("система, авторы", "system, credits");
+        case HUB_RESET: return TR("и перезагрузить", "and restart");
+      }
+      break;
+
+    case SERVICE:
+      switch (i) {
+        case SV_INFO: return MOD_RX;
+        case SV_ABOUT: return TR("PE5PVB и др.", "PE5PVB et al.");
+      }
+      break;
+
+    case EXTRAS:
+      switch (i) {
+        case XI_SLEEP:
+          if (popup) return sleepSel == 0 ? String(txtOff()) : String(sleepSel) + TR(" мин", " min");
+          if (sleepEnd) return String(TR("ост. ", "left ")) + String(sleepMinutesLeft()) + TR(" мин", " min");
+          return txtOff();
+        case XI_NIGHT:
+          switch (x_nightMode) {
+            case 1: return txtOn();
+            case 2: return TR("Авто 22-07", "Auto 22-07");
+            default: return txtOff();
+          }
+        case XI_NIGHTLEVEL:
+          return String(x_nightLevel) + " %";
+        case XI_RUCLOCK:                     // build 20: says what it does instead of on / off
+          return x_ruClock ? TR("24 ч, дата \"Пн 26.10\"", "24 h, date \"Mo 26.10\"") : TR("как в основе", "as in the base");
+        case XI_SETCLOCK:
+          return clockValid() ? localTimeText() : String(TR("не установлены", "not set"));
+      }
+      break;
+
+    case SPECTRUMSET:
+      switch (i) {
+        case SI_OPEN: return bandName(band);
+        case SI_VIEW:
+          switch (x_spView) {
+            case 1: return TR("Линия", "Line");
+            case 3: return TR("Заливка", "Filled");
+            default: return TR("Столбцы", "Bars");
+          }
+        case SI_STEP:
+          switch (x_spStep) {
+            case 0: return TR("50 кГц", "50 kHz");
+            case 2: return TR("200 кГц", "200 kHz");
+            default: return TR("100 кГц", "100 kHz");
+          }
+        case SI_ZOOM:
+          switch (x_spZoom) {
+            case 1: return TR("±5 МГц", "±5 MHz");
+            case 2: return TR("±2 МГц", "±2 MHz");
+            case 3: return TR("±1 МГц", "±1 MHz");
+            default: return TR("весь диапазон", "full band");
+          }
+        case SI_SCALE:
+          switch (x_spScale) {
+            case 0: return "60 dBμV";
+            case 2: return "100 dBμV";
+            default: return "80 dBμV";
+          }
+        case SI_PEAKS: return marksName(x_spPeaks);
+        case SI_GRID: return x_spGrid ? txtOn() : txtOff();
+        case SI_PAUSE:
+          switch (x_spPause) {
+            case 1: return TR("постоянно", "always");
+            case 2: return TR("каждые 10 с", "every 10 s");
+            case 3: return TR("каждые 30 с", "every 30 s");
+            case 4: return TR("каждые 60 с", "every 60 s");
+            case 5: return TR("каждую секунду", "every second");
+            default: return TR("вручную", "manual");
+          }
+        case SI_AUDIO: return x_spAudio ? TR("оставить", "keep") : TR("глушить", "mute");
+        case SI_RESET: return TR("сбросить", "reset");
+      }
+      break;
+
+    case SPECHUB:
+      if (i == SPH_FM) return TR("УКВ / FM", "FM / OIRT");
+      if (i == SPH_AM) return TR("ДВ, СВ, КВ", "LW, MW, SW");
+      if (i == SPH_MAIN) return mainSpecName(x_mainSpec);
+      break;
+
+    case MAINSPEC:
+      switch (i) {
+        case MS_MODE: return mainSpecName(x_mainSpec);
+        case MS_STEP: return x_msStep ? TR("200 кГц", "200 kHz") : TR("100 кГц", "100 kHz");
+        case MS_SCALE: return String(msScaleDb()) + " dB\u03bcV";
+        case MS_AUDIO: return x_msAudio ? TR("оставить", "keep") : TR("глушить", "mute");
+        case MS_COLOR: return msColorName();
+        case MS_GRID: return x_msGrid ? txtOff() : txtOn();
+        case MS_FREQT: return x_msFreqT == 0 ? TR("1 с", "1 s") : (x_msFreqT == 2 ? TR("5 с", "5 s") : TR("2,5 с", "2.5 s"));
+        case MS_LABEL: return x_msLabel ? txtOff() : txtOn();
+        case MS_KNOB: return x_msKnob ? TR("как в «Клавишах»", "as on Keys page") : TR("обновить спектр", "refresh");
+        case MS_RESET: return TR("сбросить", "reset");
+      }
+      break;
+
+    case SPECTRUMAM:
+      switch (i) {
+        case AI_OPEN: return bandName(spAMTarget());
+        case AI_BAND:
+          switch (x_amBand) {
+            case 1: return TR("ДВ", "LW");
+            case 2: return TR("СВ", "MW");
+            case 3: return TR("КВ", "SW");
+            default: return TR("текущий", "current");
+          }
+        case AI_SWSPAN:
+          switch (x_swSpan) {
+            case 1: return TR("±500 кГц", "±500 kHz");
+            case 2: return TR("±250 кГц", "±250 kHz");
+            case 3: return TR("±100 кГц", "±100 kHz");
+            default: return TR("вещательный участок", "broadcast band");
+          }
+        case AI_SWSTEP: return x_swStep ? TR("10 кГц", "10 kHz") : TR("5 кГц", "5 kHz");
+        case AI_SPEED:
+          switch (x_amSpeed) {
+            case 0: return TR("быстро", "fast");
+            case 2: return TR("точно", "exact");
+            default: return TR("обычно", "normal");
+          }
+        case AI_VIEW:
+          switch (x_amView) {
+            case 1: return TR("Линия", "Line");
+            case 3: return TR("Заливка", "Filled");
+            default: return TR("Столбцы", "Bars");
+          }
+        case AI_SCALE:
+          switch (x_amScale) {
+            case 0: return "60 dBμV";
+            case 2: return "100 dBμV";
+            default: return "80 dBμV";
+          }
+        case AI_MARKS: return marksName(x_amMarks);
+        case AI_AUTO:
+          switch (x_amAuto) {
+            case 1: return TR("каждые 10 с", "every 10 s");
+            case 2: return TR("каждые 30 с", "every 30 s");
+            case 3: return TR("каждые 60 с", "every 60 s");
+            default: return TR("вручную", "manual");
+          }
+        case AI_RESET: return TR("сбросить", "reset");
+      }
+      break;
+
+    case SOUNDVIEW:
+      switch (i) {
+        case VI_SOUND: return soundName(x_sound);
+        case VI_THEME: return Theme[CurrentTheme % THEME_COUNT];
+        case VI_FONT: return fontName(x_uiFont);
+        case VI_STEREO: return stereoName(x_stereoIcon);
+        case VI_RDSICON: return x_rdsIcon ? TR("буквы RDS", "letters RDS") : TR("значок", "logo");
+        case VI_BEEP: return x_keyBeep == 2 ? TR("кнопки и энкодер", "keys and knob") : (x_keyBeep ? TR("кнопки", "keys") : txtOff());
+        case VI_ENCSENS: return x_encSens == 2 ? TR("очень высокая", "very high") : (x_encSens ? TR("высокая", "high") : TR("обычная", "normal"));
+        case VI_ENCACC: return x_encAcc ? txtOn() : txtOff();
+        case VI_LOCK: return TR("снять: MODE 2 с", "unlock: MODE 2 s");
+      }
+      break;
+
+    case THEMEEDIT:
+      if (i == TI_USE) return CurrentTheme == THEME_CUSTOM ? TR("включена", "active") : TR("выключена", "not active");
+      if (i == TI_RESET) return TR("сбросить", "reset");
+      if (i >= TI_FIRSTCOLOR && i <= TI_LASTCOLOR) return palName(x_custom[i - TI_FIRSTCOLOR]);
+      break;
+
+    case EQPAGE:
+      if (i == EQ_BASS) return eqBassText(x_eqBass);
+      if (i == EQ_TREBLE) return eqTrebleText(eqTreble());
+      if (i == EQ_RESET) return TR("всё в 0", "all to 0");
+      break;
+
+    case SCANHUB:
+      if (i == SH_MEM) return TR("имена, сортировка", "names, sorting");
+      if (i == SH_DXH) return x_dxhOn ? dxhCountText() : String(txtOff());
+      break;
+
+    case DXHPAGE: {
+        static const char *const holdT[4] = {"1", "2", "3", "5"};
+        static const char *const showT[3] = {"2", "4", "8"};
+        switch (i) {
+          case DH_ON: return x_dxhOn ? TR("записывает", "logging") : txtOff();
+          case DH_NOTIFY: if (!dxhLoaded) dxhLoad(); return dxhNotify ? txtOn() : txtOff();
+          case DH_BEEP: return x_dxhBeep ? txtOn() : txtOff();
+          case DH_HOLD: return String(holdT[x_dxhHold % 4]) + TR(" с", " s");
+          case DH_MIN: return x_dxhMin ? String(msLevelUnits(x_dxhMin * 100)) + " " + unitString[unit] : String(TR("любого", "any"));
+          case DH_SCAN: return x_dxhScan ? TR("не записывать", "do not log") : TR("записывать", "log");
+          case DH_SHOW: return String(showT[x_dxhShow % 3]) + TR(" с", " s");
+          case DH_NORDS: return x_dxhNoRds ? String(TR("через ", "after ")) + String(dxhNoRdsSec()) + TR(" с", " s") : String(TR("не записывать", "not logged"));
+          case DH_OPEN: { if (!dxhLoaded) dxhLoad(); return dxhN ? String(dxhN) + TR(" станц.", " stations") : String(TR("пусто", "empty")); }
+          case DH_CLEAR:
+            if (popup) return dxhClearArm ? TR("да - удалить всё", "yes - remove all") : TR("нет", "no");
+            if (!dxhLoaded) dxhLoad();
+            return dxhN ? String(dxhN) + TR(" станц.", " stations") : String(TR("пусто", "empty"));
+        }
+        break;
+      }
+
+    case MEMPAGE:
+      if (i == MI_RENAME) return TR("латиницей", "Latin letters");
+      if (i == MI_ASKNAME) return x_askName ? TR("спрашивать", "ask") : TR("не спрашивать", "do not ask");
+      if (i == MI_SHOWNAME) return x_showName == 2 ? TR("всегда", "always") : (x_showName ? TR("только без RDS", "without RDS only") : TR("нет", "no"));
+      if (i == MI_FROM) return String(x_memFrom + 1);
+      if (i == MI_TO) return String(x_memTo + 1);
+      if (i == MI_SORT) return String(memCount()) + TR(" станц.", " stations");
+      if (i == MI_PACK) {
+        byte g = memGaps();
+        return g ? String(TR("пустых: ", "gaps: ")) + String(g) : String(TR("нет пропусков", "no gaps"));
+      }
+      break;
+
+    case KEYS:
+      if (i == KI_DX && x_keys[i] == KA_DEFAULT) return TR("DX-сканер", "DX scanner");
+      if (i <= KI_ENTER) return keyActionName(x_keys[i]);
+      if (i == KI_RESET) return TR("сбросить", "reset");
+      break;
+  }
+  return "";
+}
+
+static bool isColorItem(byte i) {
+  return menupage == THEMEEDIT && i >= TI_FIRSTCOLOR && i <= TI_LASTCOLOR;
+}
+
+void extrasDrawLine(byte item) {
+  String v = itemValue(item, false);
+  FullLineSprite.setTextDatum(TL_DATUM);
+  FullLineSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+  FullLineSprite.drawString(itemLabel(item), 6, 2);
+  FullLineSprite.setTextDatum(TR_DATUM);
+  FullLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+  FullLineSprite.drawString(v, 298, 2);
+  if (isColorItem(item)) {                  // colour swatch left of the colour name
+    int x = 298 - FullLineSprite.textWidth(v) - 20;
+    FullLineSprite.fillRoundRect(x, 3, 14, 13, 2, palColor(x_custom[item - TI_FIRSTCOLOR]));
+    FullLineSprite.drawRoundRect(x, 3, 14, 13, 2, ActiveColor);
+  }
+}
+
+void extrasDrawButton(byte item) {
+  PSSprite.setTextDatum(TC_DATUM);
+  PSSprite.setTextColor(ActiveColor, ActiveColorSmooth, false);
+  String lab = itemLabel(item);
+  if (menupage == MODHUB && item == HUB_EXTRAS) lab = TR("Доп. опции", "More options");   // the button is narrow
+  PSSprite.drawString(shortLine(lab), 75, 1);
+  PSSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+  PSSprite.drawString(shortLine(itemValue(item, false)), 75, 15);
+  if (isColorItem(item)) {
+    PSSprite.fillRoundRect(5, 17, 12, 11, 2, palColor(x_custom[item - TI_FIRSTCOLOR]));
+    PSSprite.drawRoundRect(5, 17, 12, 11, 2, ActiveColor);
+  }
+}
+
+// value line of the popup (sprite at 24,118 inside the popup at 13,30)
+static void popupText(const String &s) {
+  uiPopupBg(OneBigLineSprite, -11, -88);
+  OneBigLineSprite.setTextDatum(TC_DATUM);
+  OneBigLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+  OneBigLineSprite.drawString(s, 135, 0);
+  OneBigLineSprite.pushSprite(24, 118);
+}
+
+static void popupValue(byte i) {
+  if (isColorItem(i)) {
+    byte idx = x_custom[i - TI_FIRSTCOLOR];
+    uiPopupBg(OneBigLineSprite, -11, -88);
+    OneBigLineSprite.fillRoundRect(2, 2, 40, 26, 5, palColor(idx));
+    OneBigLineSprite.drawRoundRect(2, 2, 40, 26, 5, ActiveColor);
+    OneBigLineSprite.setTextDatum(TC_DATUM);
+    OneBigLineSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+    OneBigLineSprite.drawString(palName(idx), 157, 0);
+    OneBigLineSprite.pushSprite(24, 118);
+    return;
+  }
+  popupText(itemValue(i, true));
+}
+
+// the two small note lines at the top of the popup (y 38 and 56)
+static void popupClearNotes() {
+  for (int y = 36; y < 76; y++) {
+    int d = y - 30, split = 170 * 11 / 20;
+    uint16_t c = (d < split) ? mix565(ui_qTop, ui_qMid, (uint8_t)(d * 255 / split)) : ui_qMid;
+    tft.drawFastHLine(15, y, 288, c);
+  }
+}
+
+static void popupNote(const char* line1, const char* line2, int color, int smooth) {
+  if (line1) tftPrint(ACENTER, line1, 160, 38, color, smooth, 16);
+  if (line2) tftPrint(ACENTER, line2, 160, 56, color, smooth, 16);
+}
+
+// whole popup again (after the theme colours changed)
+static void popupRepaint(byte i) {
+  uiPopupBg(tft, 13, 30);
+  showMenuOpenTouchButtons();
+  Infoboxprint(itemLabel(i));
+  popupValue(i);
+}
+
+static void showModInfo() {
+  menuopen = true;
+  tft.drawRoundRect(10, 4, 300, 234, 5, ActiveColor);
+  tft.fillRoundRect(12, 6, 296, 230, 5, BackgroundColor);
+  tftPrint(ALEFT, MOD_NAME, 22, 10, PrimaryColor, PrimaryColorSmooth, 28);
+  extrasDrawMascot(280, 12);
+  tftPrint(ALEFT, String(TR("Версия " MOD_VERSION, "Version " MOD_VERSION)), 22, 42, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ALEFT, TR("Автор: " MOD_AUTHOR, "Author: " MOD_AUTHOR), 22, 59, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ALEFT, TR("Разработчики: " MOD_COAUTHOR ", " MOD_DEVELOPER, "Developers: " MOD_COAUTHOR ", " MOD_DEVELOPER), 22, 75, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ALEFT, String(TR("Модификация прошивки PE5PVB ", "Mod of the PE5PVB firmware ")) + BASE_VERSION, 22, 92, SecondaryColor, SecondaryColorSmooth, 16);
+  tftPrint(ALEFT, String(TR("Сборка: ", "Built: ")) + __DATE__ + TR(", для " MOD_RX, ", for " MOD_RX), 22, 108, SecondaryColor, SecondaryColorSmooth, 16);
+
+  static const char* const featRU[] = {
+    "- Русский язык интерфейса",
+    "- Большие часы: простой, уровень, стерео",
+    "- Спектр: ввод частоты, DX и быстрая память",
+    "- Имена станций в памяти (латиницей)",
+    "- Своя тема, шрифты, шрифты частоты",
+    "- Клавиши: MODE, BW, BAND, 0, DX, Enter"
+  };
+  static const char* const featEN[] = {
+    "- Russian user interface",
+    "- Big clock: idle, live level and stereo",
+    "- Spectrum: direct entry, DX and quick memory",
+    "- Names of stored stations (Latin)",
+    "- Own theme, UI and frequency fonts",
+    "- Keys: MODE, BW, BAND, 0, DX, Enter"
+  };
+  for (byte k = 0; k < 6; k++) {
+    tftPrint(ALEFT, RU() ? featRU[k] : featEN[k], 22, 124 + k * 15, ActiveColor, ActiveColorSmooth, 16);
+  }
+  tftPrint(ACENTER, TR("MODE - назад", "MODE - back"), 160, 216, GreyoutColor, BackgroundColor, 16);
+
+  if (hardwaremodel == PORTABLE_TOUCH_ILI9341) {
+    tft.fillRoundRect(240, 36, 60, 40, 6, FrameColor);
+    tft.drawRoundRect(240, 36, 60, 40, 6, ActiveColor);
+    tftPrint(ACENTER, "OK", 270, 44, uiOnFrameColor(), FrameColor, 28);
+  }
+}
+
+static void spDefaults() {
+  x_spView = 3;
+  x_spStep = 1;
+  x_spZoom = 0;
+  x_spScale = 1;
+  x_spPeaks = 2;
+  x_spGrid = 1;
+  x_spPause = 0;
+  x_spAudio = 0;
+}
+
+static void saveSpectrum() {
+  EEPROM.writeByte(EE_BYTE_X_SPVIEW, x_spView);
+  EEPROM.writeByte(EE_BYTE_X_SPSTEP, x_spStep);
+  EEPROM.writeByte(EE_BYTE_X_SPZOOM, x_spZoom);
+  EEPROM.writeByte(EE_BYTE_X_SPSCALE, x_spScale);
+  EEPROM.writeByte(EE_BYTE_X_SPPEAKS, x_spPeaks);
+  EEPROM.writeByte(EE_BYTE_X_SPGRID, x_spGrid);
+  EEPROM.writeByte(EE_BYTE_X_SPPAUSE, x_spPause);
+  EEPROM.writeByte(EE_BYTE_X_SPAUDIO, x_spAudio);
+  EEPROM.commit();
+}
+
+static void amDefaults() {
+  x_amBand = 0;
+  x_swSpan = 0;
+  x_swStep = 0;
+  x_amSpeed = 1;
+  x_amView = 3;
+  x_amScale = 1;
+  x_amAuto = 0;
+  x_amMarks = 2;
+}
+
+static void saveAM() {
+  EEPROM.writeByte(EE_BYTE_X_AMBAND, x_amBand);
+  EEPROM.writeByte(EE_BYTE_X_SWSPAN, x_swSpan);
+  EEPROM.writeByte(EE_BYTE_X_SWSTEP, x_swStep);
+  EEPROM.writeByte(EE_BYTE_X_AMSPEED, x_amSpeed);
+  EEPROM.writeByte(EE_BYTE_X_AMVIEW, x_amView);
+  EEPROM.writeByte(EE_BYTE_X_AMSCALE, x_amScale);
+  EEPROM.writeByte(EE_BYTE_X_AMAUTO, x_amAuto);
+  EEPROM.writeByte(EE_BYTE_X_AMMARKS, x_amMarks);
+  EEPROM.commit();
+}
+
+static void keysDefaults() {
+  x_keys[KEYSLOT_MODE_SHORT] = KA_TUNEMODE;
+  x_keys[KEYSLOT_MODE_LONG] = KA_MENU;
+  x_keys[KEYSLOT_BW_LONG] = KA_DEFAULT;
+  x_keys[KEYSLOT_BAND_LONG] = KA_DEFAULT;
+#ifdef MOD_GENERIC
+  x_keys[KEYSLOT_ROT_LONG] = KA_QUICK;
+#else
+  x_keys[KEYSLOT_ROT_LONG] = KA_DEFAULT;
+#endif
+  x_keys[KEYSLOT_ZERO_LONG] = KA_QUICK;
+  x_keys[KEYSLOT_DX] = KA_DEFAULT;
+  x_keys[KEYSLOT_ENTER] = KA_NONE;
+  x_encSens = 0;
+  x_encAcc = 1;
+  encApply();
+}
+
+static void saveKeys() {
+  EEPROM.writeByte(EE_BYTE_X_ENCSENS, x_encSens);
+  EEPROM.writeByte(EE_BYTE_X_ENCACC, x_encAcc);
+  // the menu must stay reachable from MODE
+  if (x_keys[KEYSLOT_MODE_SHORT] != KA_MENU && x_keys[KEYSLOT_MODE_LONG] != KA_MENU) x_keys[KEYSLOT_MODE_LONG] = KA_MENU;
+  EEPROM.writeByte(EE_BYTE_X_KEYMODESHORT, x_keys[KEYSLOT_MODE_SHORT]);
+  EEPROM.writeByte(EE_BYTE_X_KEYMODELONG, x_keys[KEYSLOT_MODE_LONG]);
+  EEPROM.writeByte(EE_BYTE_X_KEYBWLONG, x_keys[KEYSLOT_BW_LONG]);
+  EEPROM.writeByte(EE_BYTE_X_KEYBANDLONG, x_keys[KEYSLOT_BAND_LONG]);
+  EEPROM.writeByte(EE_BYTE_X_KEYROTLONG, x_keys[KEYSLOT_ROT_LONG]);
+  EEPROM.writeByte(EE_BYTE_X_KEYZEROLONG, x_keys[KEYSLOT_ZERO_LONG]);
+  EEPROM.writeByte(EE_BYTE_X_KEYDX, x_keys[KEYSLOT_DX]);
+  EEPROM.writeByte(EE_BYTE_X_KEYENTER, x_keys[KEYSLOT_ENTER]);
+  EEPROM.commit();
+}
+
+// next / previous action for a key slot ("Стандартно" only for BW, BAND, encoder)
+static byte nextAction(byte slot, byte a, bool up) {
+  bool hasDefault = (slot == KEYSLOT_BW_LONG || slot == KEYSLOT_BAND_LONG || slot == KEYSLOT_ROT_LONG || slot == KEYSLOT_DX);
+  int n = KA_COUNT + (hasDefault ? 1 : 0);
+  int pos = (a == KA_DEFAULT) ? 0 : (int)a + (hasDefault ? 1 : 0);
+  if (pos >= n) pos = 0;
+  pos = up ? (pos + 1) % n : (pos + n - 1) % n;
+  byte result = hasDefault ? (pos == 0 ? KA_DEFAULT : (byte)(pos - 1)) : (byte)pos;
+  if (result == KA_MONITOR) return nextAction(slot, result, up);  // skip removed screen
+  return result;
+}
+
+static void keyNote(byte i) {
+  switch (i) {
+    case KI_MODESHORT:
+    case KI_MODELONG:
+      popupNote(TR("Меню всегда остаётся на MODE", "The menu always stays on MODE"), nullptr, SecondaryColor, SecondaryColorSmooth);
+      break;
+    case KI_BWLONG:
+      popupNote(TR("Стандартно: стерео / моно,", "Default: stereo / mono,"), TR("на AM - выбор полосы", "bandwidth on AM"), SecondaryColor, SecondaryColorSmooth);
+      break;
+    case KI_BANDLONG:
+      popupNote(TR("Стандартно: расширенный RDS,", "Default: advanced RDS,"), TR("держать 2,5 с - ожидание", "hold 2.5 s - standby"), SecondaryColor, SecondaryColorSmooth);
+      break;
+    case KI_ROTLONG:
+      popupNote(TR("Стандартно: запись в журнал,", "Default: logbook entry,"), TR("на КВ - диапазоны", "SW: broadcast bands"), SecondaryColor, SecondaryColorSmooth);
+      break;
+    case KI_ZEROLONG:
+      popupNote(TR("Держать 0 около секунды.", "Hold 0 for about a second."), TR("Короткое нажатие - цифра 0", "A short press stays digit 0"), SecondaryColor, SecondaryColorSmooth);
+      break;
+    case KI_DX:                              // 1.5.1: the second line is a live test of the keypad keys
+      popupNote(TR("Стандартно: меню DX-сканера.", "Default: the DX scanner menu."), nullptr, SecondaryColor, SecondaryColorSmooth);
+      keyTestDraw(true);
+      break;
+    case KI_ENTER:
+      popupNote(TR("Без набранных цифр. Ввод частоты", "With no digits typed. Frequency entry"), TR("и диалоги подтверждаются как раньше", "and dialogs still confirm as before"), SecondaryColor, SecondaryColorSmooth);
+      break;
+  }
+}
+
+static const char* marksName(byte m) {
+  switch (m) {
+    case 1: return TR("максимумы", "maxima");
+    case 2: return TR("цвет изменений", "colour changes");
+    default: return TR("выкл.", "off");
+  }
+}
+
+static void marksHint(byte m) {
+  popupClearNotes();
+  switch (m) {
+    case 1: popupNote(TR("Линия - максимум за все обновления", "Line: the maximum of all scans"), TR("с открытия спектра", "since the spectrum was opened"), SecondaryColor, SecondaryColorSmooth); break;
+    case 2: popupNote(TR("Цвет темы - как было, зелёный - вырос,", "Theme colour = same, green = up,"), TR("синий - новая частота, красный - упал", "blue = new frequency, red = down"), SecondaryColor, SecondaryColorSmooth); break;
+    default: popupNote(TR("Только текущий скан (цвет по уровню)", "Current scan only (colour = level)"), nullptr, SecondaryColor, SecondaryColorSmooth); break;
+  }
+}
+
+static void themeHint() {
+  popupClearNotes();
+  if (CurrentTheme == THEME_CUSTOM) {
+    popupNote(TR("Цвета меняются сразу", "Colours change at once"), nullptr, SecondaryColor, SecondaryColorSmooth);
+  } else {
+    popupNote(TR("Включите \"Своя тема\" вверху,", "Switch on \"Own theme\" first"), TR("чтобы видеть цвета сразу", "to see the colours at once"), SecondaryColor, SecondaryColorSmooth);
+  }
+}
+
+const uint8_t* stereoIcon() {
+  switch (x_stereoIcon) {
+    case 0: return StereoRings;
+    case 2: return StereoST;
+    default: return StereoPhones;
+  }
+}
+
+static const char* stereoName(byte s) {
+  switch (s) {
+    case 0: return TR("два кольца", "two rings");
+    case 2: return TR("ST, как в магнитоле", "ST, car radio");
+    default: return TR("наушники", "headphones");
+  }
+}
+
+// build 20: RDS indicator in the top bar: the logo of the PE5PVB firmware or
+// simply the letters RDS (bold). BackgroundColor hides it.
+void extrasRdsLogo(uint16_t color) {
+  if (x_rdsIcon == 0) {
+    drawIcon(68, 5, RDSLogo, 35, 22, color);
+    return;
+  }
+  tft.fillRect(67, 1, 38, 29, BackgroundColor);
+  if (color == BackgroundColor) return;
+  tftPrint(ACENTER, "RDS", 86, 7, color, BackgroundColor, 16);
+  tftPrint(ACENTER, "RDS", 87, 7, color, BackgroundColor, 16);
+}
+
+static void rdsPreview() {
+  popupClearNotes();
+  if (x_rdsIcon == 0) {
+    drawIcon(142, 44, RDSLogo, 35, 22, RDSColor);
+  } else {
+    tftPrint(ACENTER, "RDS", 160, 47, RDSColor, RDSColorSmooth, 16);
+    tftPrint(ACENTER, "RDS", 161, 47, RDSColor, RDSColorSmooth, 16);
+  }
+}
+
+static void saveEq() {
+  EEPROM.writeByte(EE_BYTE_X_EQBASS, x_eqBass);
+  EEPROM.writeByte(EE_BYTE_X_EQTREBLE, x_eqTreble);
+  EEPROM.commit();
+}
+
+static void eqHint(byte i) {
+  popupClearNotes();
+  if (i == EQ_BASS) popupNote(TR("Тюнер умеет только убирать басы:", "The tuner can only take bass away:"), TR("подъёма басов в TEF6686 нет", "the TEF6686 has no bass boost"), SecondaryColor, SecondaryColorSmooth);
+  else popupNote(TR("+1: без де-эмфазиса (ярко, шипит),", "+1: no de-emphasis (bright, hiss),"), TR("минус: срез верхов 12...4 кГц", "minus: treble cut 12...4 kHz"), SecondaryColor, SecondaryColorSmooth);
+}
+
+// the chosen indicator in the popup, as it looks on the radio screen
+static void stereoPreview() {
+  popupClearNotes();
+  tft.drawBitmap(144, 42, stereoIcon(), 32, 22, StereoColor);
+}
+
+bool uiAltFontFits();                        // TEF6686_ESP32.ino: the language has only Latin-1 / Cyrillic letters
+
+static void fontHint() {
+  popupClearNotes();
+  const char *l1, *l2;
+  switch (x_uiFont) {
+    case 1: l1 = TR("PT Sans Narrow: узкий, жирный", "PT Sans Narrow: narrow, bold"); l2 = TR("хорошо читается издалека", "easy to read from afar"); break;
+    case 2: l1 = TR("Roboto Condensed: современный", "Roboto Condensed: modern"); l2 = TR("чуть мельче стандартного", "a little smaller"); break;
+    case 3: l1 = TR("Oswald: высокий и узкий,", "Oswald: tall and narrow,"); l2 = TR("плакатный, как на табло", "like a scoreboard"); break;
+    case 4: l1 = TR("Sofia Sans Condensed: мягкий,", "Sofia Sans Condensed: soft,"); l2 = TR("округлый и спокойный", "rounded and calm"); break;
+    case 5: l1 = TR("Fira Sans Condensed: чёткий,", "Fira Sans Condensed: crisp,"); l2 = TR("удобен для длинного текста", "good for long text"); break;
+    case 6: l1 = TR("Tektur: техно, угловатый,", "Tektur: techno, angular,"); l2 = TR("как надписи на приборах", "like lettering on a device"); break;
+    case 7: l1 = TR("Alumni Sans: очень узкий,", "Alumni Sans: very narrow,"); l2 = TR("плотный, спортивный", "dense, sporty"); break;
+    default: l1 = TR("Шрифт прошивки PE5PVB", "Font of the PE5PVB firmware"); l2 = nullptr; break;
+  }
+  if (x_uiFont && !uiAltFontFits()) l2 = TR("для этого языка - стандартный", "this language: standard font");
+  popupNote(l1, l2, SecondaryColor, SecondaryColorSmooth);
+}
+
+void extrasOpenItem() {
+  byte i = curItem();
+  switch (menupage) {
+    case MODHUB:
+      switch (i) {
+        case HUB_EXTRAS: goPage(EXTRAS); break;
+        case HUB_SOUND: goPage(SOUNDVIEW); break;
+        case HUB_THEME: goPage(THEMEEDIT); break;
+        case HUB_KEYS: goPage(KEYS); break;
+        case HUB_EQ: goPage(EQPAGE); break;
+        case HUB_WIZARD: {
+            byte lang = language;
+            menuopen = false;
+            firstSetup(false);
+            endMenu();
+            if (language != lang) UpdateFonts(0);
+            break;
+          }
+        case HUB_INFO: showModInfo(); break;
+        case HUB_SERVICE: goPage(SERVICE); break;
+        case HUB_RESET:
+          menuopen = false;
+          confirmReset();                     // restarts the radio, or back to the menu
+          BuildMenu();
+          break;
+        default:
+          menuopen = false;
+          BuildMenu();
+          break;
+      }
+      return;
+
+    case SERVICE:
+      if (i == SV_ABOUT) {
+        showAboutBox();
+      } else {
+        menuopen = false;
+        serviceOpen(i);
+      }
+      return;
+
+    case EXTRAS:
+      switch (i) {
+        case XI_SLEEP:
+          sleepSel = sleepEnd ? sleepActiveMin : 0;
+          sleepEdited = false;
+          break;
+        case XI_SETCLOCK:                    // 1.5.1: a page - by hand, and whether RDS / Wi-Fi may set it
+          goPage(CLOCKPAGE);
+          return;
+        case XI_NIGHT:
+          popupNote(TR("Жёлтая тема и тусклый экран", "Warm yellow theme, dim screen"), TR("мягко для глаз в темноте", "easy on the eyes at night"), SecondaryColor, SecondaryColorSmooth);
+          break;
+      }
+      break;
+
+    case SPECTRUMSET:
+      switch (i) {
+        case SI_OPEN:
+          menuopen = false;
+          if (!spectrumOpenFM()) BuildMenu();
+          return;
+        case SI_RESET:
+          spDefaults();
+          saveSpectrum();
+          Infoboxprint(itemLabel(i));
+          popupText(TR("Сброшено", "Done"));
+          return;
+        case SI_STEP:
+        case SI_ZOOM:
+          popupNote(TR("Только для FM", "FM band only"), nullptr, SecondaryColor, SecondaryColorSmooth);
+          break;
+        case SI_PEAKS:
+          marksHint(x_spPeaks);
+          break;
+        case SI_AUDIO:
+          popupNote(TR("Для полного скана (~1 с): глушить -", "For a full scan (~1 s): mute = silence,"), TR("тишина, оставить - с треском", "keep = with crackle"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case SI_PAUSE:
+          popupNote(TR("Вручную: звук без прерываний,", "Manual: no audio gaps,"), TR("обновить - кнопка, энкодер или BW", "refresh: button, knob or BW"), SecondaryColor, SecondaryColorSmooth);
+          break;
+      }
+      break;
+
+    case CLOCKPAGE:
+      switch (i) {
+        case CK_SET:
+          menuopen = false;
+          clockSetEdit();
+          BuildMenu();
+          return;
+        case CK_SYNC:
+          clockSyncNote();
+          break;
+        case CK_NOW:
+          popupNote(TR("Откуда сейчас берётся время", "Where the time comes from now"), nullptr, SecondaryColor, SecondaryColorSmooth);
+          break;
+        case CK_CLOCKIDLE:
+          popupNote(TR("Без нажатий на радио-экране", "No key pressed on the radio screen"), TR("включаются большие часы", "shows the big clock"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case CK_CLOCK:
+          menuopen = false;
+          bigClockOpen();
+          return;
+      }
+      break;
+
+    case SCANHUB:
+      goPage(i == SH_DXH ? DXHPAGE : (i == SH_MEM ? MEMPAGE : (i == SH_AUTOMEM ? AUTOMEM : DXMODE)));
+      return;
+
+    case DXHPAGE:
+      if (!dxhLoaded) dxhLoad();
+      switch (i) {
+        case DH_OPEN:
+          menuopen = false;
+          dxhOpen(true);
+          return;
+        case DH_ON:
+          popupNote(TR("Выкл. - журнал не пополняется,", "Off: nothing is added,"), TR("смотреть его можно", "the journal can still be viewed"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case DH_BEEP:
+          popupNote(TR("Короткий сигнал в динамике,", "A short tone in the speaker"), TR("когда поймана новая станция", "when a new station is caught"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case DH_HOLD:
+          popupNote(TR("Дольше - меньше ложных PI,", "Longer: fewer false PI codes,"), TR("короче - ловит быстрые проходы", "shorter: catches short openings"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case DH_MIN:
+          popupNote(TR("Станции слабее этого уровня", "Stations weaker than this"), TR("в журнал не попадают", "are not logged"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case DH_SCAN:
+          popupNote(TR("На сканере станция записывается", "On the scanner a station is logged"), TR("через 1 с (он стоит недолго)", "after 1 s (it does not stay long)"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case DH_NORDS:
+          popupNote(TR("Есть станция, а PI нет столько -", "A station, but no PI that long:"), TR("в журнал как \"без RDS\"", "logged as \"no RDS\""), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case DH_CLEAR:
+          dxhClearArm = false;
+          popupNote(TR("Ручкой выберите \"да\" и нажмите", "Turn to \"yes\" and press"), TR("Удалятся все станции журнала", "All stations of the journal go"), SignificantColor, SignificantColorSmooth);
+          break;
+      }
+      break;
+
+    case MAINSPEC:
+      switch (i) {
+        case MS_RESET:
+          msDefaultsWrite();
+          msLoadSettings();
+          EEPROM.commit();
+          Infoboxprint(itemLabel(i));
+          popupText(TR("Сброшено", "Done"));
+          return;
+        case MS_MODE:
+          popupNote(TR("Только FM. Обновить: касание спектра", "FM only. Refresh: tap the spectrum"), TR("или зажать ручку на 1 с", "or hold the knob for 1 s"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case MS_STEP:
+          popupNote(TR("200 кГц - обновление вдвое быстрее,", "200 kHz: refresh twice as fast,"), TR("пауза в звуке короче", "shorter audio gap"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case MS_AUDIO:
+          popupNote(TR("На время обновления (~1 с): глушить -", "While refreshing (~1 s): mute ="), TR("тишина, оставить - с треском", "silence, keep = with crackle"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case MS_FREQT:
+          popupNote(TR("Потом - название станции (PS).", "Then the station name (PS)."), TR("Без RDS частота остаётся", "Without RDS it stays"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case MS_KNOB:
+          popupNote(TR("Обновить спектр - долгим нажатием", "Refresh the spectrum by a long"), TR("ручки на FM", "press of the knob on FM"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case MS_COLOR:
+          msColorHint();
+          break;
+      }
+      break;
+
+    case MEMPAGE:
+      if (i == MI_SORT || i == MI_PACK) {
+        menuopen = false;
+        memRun(i == MI_SORT);
+        BuildMenu();
+        return;
+      }
+      if (i == MI_RENAME) {
+        menuopen = false;
+        int c = memPickCell();
+        if (c >= 0) memNameEdit(c);
+        BuildMenu();
+        return;
+      }
+      if (i == MI_ASKNAME) {
+        popupNote(TR("После записи станции в память", "After a station is stored"), TR("откроется ввод имени", "the name editor opens"), SecondaryColor, SecondaryColorSmooth);
+        break;
+      }
+      if (i == MI_SHOWNAME) {
+        popupNote(TR("Только в режиме MEM. Без RDS - у", "MEM mode only. Without RDS: for"), TR("станций без PS; всегда - и вместо RDS", "stations w/o PS; always: instead of RDS"), SecondaryColor, SecondaryColorSmooth);
+        break;
+      }
+      popupNote(TR("Сортировка и сдвиг - только", "Sorting and closing gaps work"), TR("в ячейках от первой до последней", "only from the first to the last cell"), SecondaryColor, SecondaryColorSmooth);
+      break;
+
+    case SPECHUB:
+      goPage(i == SPH_MAIN ? MAINSPEC : (i == SPH_AM ? SPECTRUMAM : SPECTRUMSET));   // v1.4: main-screen spectrum page
+      return;
+
+    case SPECTRUMAM:
+      switch (i) {
+        case AI_OPEN:
+          menuopen = false;
+          if (!spectrumOpenAM()) BuildMenu();
+          return;
+        case AI_RESET:
+          amDefaults();
+          saveAM();
+          Infoboxprint(itemLabel(i));
+          popupText(TR("Сброшено", "Done"));
+          return;
+        case AI_BAND:
+          popupNote(TR("\"Текущий\": ДВ/СВ/КВ, где стоит", "\"Current\": the AM band in use,"), TR("приёмник; с FM откроется СВ", "from FM it opens MW"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case AI_SWSPAN:
+          popupNote(TR("Участок: 49 м, 41 м, 31 м, 25 м...", "Band: 49 m, 41 m, 31 m, 25 m..."), TR("вне участков - ±250 кГц", "outside them: ±250 kHz"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case AI_MARKS:
+          marksHint(x_amMarks);
+          break;
+        case AI_SPEED:
+          popupNote(TR("На точку 25 / 40 / 80 мс,", "25 / 40 / 80 ms a point,"), TR("СВ целиком за ~3 / 5 / 11 с", "whole MW in ~3 / 5 / 11 s"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case AI_AUTO:
+          popupNote(TR("На AM скан перестраивает приёмник:", "On AM the scan retunes the radio:"), TR("на это время звук выключен", "the audio is off meanwhile"), SecondaryColor, SecondaryColorSmooth);
+          break;
+      }
+      break;
+
+    case SOUNDVIEW:
+      switch (i) {
+        case VI_SOUND:
+          popupNote(soundHint(x_sound), TR("только FM", "FM only"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case VI_FONT:
+          fontHint();
+          break;
+        case VI_STEREO:
+          stereoPreview();
+          break;
+        case VI_RDSICON:
+          rdsPreview();
+          break;
+        case VI_BEEP:
+          popupNote(TR("Короткий писк на каждое нажатие", "A short click on every key press"), TR("(и на поворот энкодера)", "(and on turning the knob)"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case VI_ENCSENS:
+          popupNote(TR("Высокая - шаг на полщелчка, очень", "High: a step every half detent,"), TR("высокая - на каждое движение", "very high: on every movement"), SecondaryColor, SecondaryColorSmooth);
+          break;
+        case VI_ENCACC:
+          popup

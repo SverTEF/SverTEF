@@ -1,0 +1,1109 @@
+ FM: ONE point at a time, every SP_LIVE_MS, without any
+// mute and without tuning back. A single AF update is the tuner's own check
+// made for listening (~2 ms, the gap also fits into the RDS error correction).
+// History: v1.2 measured 10 points in one go once a second and tuned back to
+// the station (jump) - a slight overload once a second; v1.3 muted that -
+// constant gaps; build 9 also made an AF check on the TUNED frequency itself
+// every 1.2 s for the level - still a hiccup about once a second. The only
+// once-a-second action left in all three was a jump / check on the tuned
+// frequency, so since build 11 the tuned frequency is never checked: its
+// column takes the level the tuner reports for the station anyway.
+#define SP_LIVE_MS 150
+
+static void spLiveStep() {
+  if (millis() - spLiveT < SP_LIVE_MS) return;
+  spLiveT = millis();
+  if (spIdx >= spN) {
+    spIdx = 0;
+    spSweepCount++;
+  }
+  if (spIdx == 0 && spWF) spWF->scroll(0, 1);   // a new waterfall line per pass
+  uint16_t i = spIdx++;
+  unsigned int f = spFreq(i);
+  unsigned int d = (f > spListenFreq) ? f - spListenFreq : spListenFreq - f;
+  if (d * 2 < spStep) {                     // the station itself: no AF check on the tuned frequency
+    int lev = spLevelNow();
+    if (lev != SP_NONE) spStore(i, lev);
+    return;
+  }
+  spStore(i, spMeasureFM(f));
+  if (spWF && (spIdx >= spN || spIdx % 8 == 0)) spWF->pushSprite(SP_X0, WF_TOP);
+}
+
+static void spectrumStep() {
+  if (spNoticeUntil && (long)(millis() - spNoticeUntil) >= 0) {
+    spNoticeUntil = 0;
+    spNotice = "";
+    spOldStatus = "";
+    spDrawStatus();
+  }
+  if (!spSweeping) {
+    if (spLive()) {
+      if (spAutoOn && millis() - spLastTune >= 1500) spLiveStep();
+    } else if (spAutoIv() != 0 && spAutoOn) {
+      // automatic refresh: wait the interval after the last scan and the last tuning
+      unsigned long iv = spAutoIv();
+      unsigned long quiet = (!spAM && x_spPause == 1) ? 3000 : iv;
+      if (millis() - spTimer >= iv && millis() - spLastTune >= quiet) spBeginSweep();
+    }
+    if (!spSweeping) {
+      if (!spAM && millis() - tuningtimer >= 200) radio.readRDS(showrdserrors);
+      spPanelUpdate(false);
+      return;
+    }
+  }
+
+  // full scan (on demand, or the interval modes)
+  if (!spAM) {
+    unsigned long t0 = millis();
+    while (spIdx < spN && millis() - t0 < 25) {
+      spStore(spIdx, spMeasureFM(spFreq(spIdx)));
+      spIdx++;
+    }
+  } else {
+    if (spAmPhase == 0) {
+      radio.SetFreqAM(spFreq(spIdx));
+      spTimer = millis();
+      spAmPhase = 1;
+    } else if (millis() - spTimer >= spDwellAM[x_amSpeed % 3]) {
+      int16_t lev = 0, off = 0;
+      uint16_t noise = 0, cc = 0, bw = 0, mod = 0;
+      int8_t snr = 0;
+      radio.getStatusAM(lev, noise, cc, off, bw, mod, snr);
+      spStore(spIdx, lev);
+      spIdx++;
+      spAmPhase = 0;
+    }
+  }
+
+  if (spIdx >= spN) spEndSweep();
+}
+
+static void spWindow(unsigned int bandLo, unsigned int bandHi, unsigned int centre, unsigned int span, unsigned int step) {
+  spBandLo = bandLo;
+  spBandHi = bandHi;
+  spSpan = span;
+  long lo = bandLo, hi = bandHi;
+  if (span) {
+    lo = (long)centre - (long)span;
+    hi = (long)centre + (long)span;
+    if (lo < (long)bandLo) {
+      hi += (long)bandLo - lo;
+      lo = bandLo;
+    }
+    if (hi > (long)bandHi) {
+      lo -= hi - (long)bandHi;
+      hi = bandHi;
+      if (lo < (long)bandLo) lo = bandLo;
+    }
+    lo = (long)bandLo + ((lo - (long)bandLo) / (long)step) * (long)step;
+  }
+  spLo = (unsigned int)lo;
+  spStep = step;
+  spN = (uint16_t)((hi - lo) / (long)step + 1);
+}
+
+static void spFreeWaterfall() {
+  if (spWF) {
+    spWF->deleteSprite();
+    delete spWF;
+    spWF = nullptr;
+  }
+}
+
+// SW broadcast bands (kHz); the AM spectrum shows the one around the frequency
+static const uint16_t swBands[][2] = {
+  {2300, 2495}, {3200, 3400}, {3900, 4000}, {4750, 5060}, {5900, 6200}, {7200, 7450}, {9400, 9900},
+  {11600, 12100}, {13570, 13870}, {15100, 15800}, {17480, 17900}, {18900, 19020}, {21450, 21850}, {25670, 26100}
+};
+
+static void swBroadcastBand(unsigned int f, unsigned int &lo, unsigned int &hi) {
+  lo = hi = 0;
+  for (byte k = 0; k < sizeof(swBands) / sizeof(swBands[0]); k++) {
+    if (f >= swBands[k][0] && f <= swBands[k][1]) {
+      lo = max((unsigned int)swBands[k][0], SWLowEdgeSet);
+      hi = min((unsigned int)swBands[k][1], SWHighEdgeSet);
+      return;
+    }
+  }
+}
+
+static void spSwitchBand(byte b) {
+  if (b == band) return;
+  StoreFrequency();
+  band = b;
+  radio.clearRDS(fullsearchrds);
+  SelectBand();
+  store = true;
+}
+
+static byte spAMTarget() {
+  switch (x_amBand) {
+    case 1: return BAND_LW;
+    case 2: return BAND_MW;
+    case 3: return BAND_SW;
+  }
+  if (band == BAND_LW || band == BAND_MW || band == BAND_SW) return band;
+  return BAND_MW;
+}
+
+// "Спектр FM" page: from an AM band switch to FM first
+static bool spectrumOpenFM() {
+  if (band > BAND_GAP) spSwitchBand(bandFM == FM_BAND_OIRT ? BAND_OIRT : BAND_FM);
+  return spectrumStart();
+}
+
+// "Спектр AM" page: LW / MW / SW as set there
+static bool spectrumOpenAM() {
+  spSwitchBand(spAMTarget());
+  return spectrumStart();
+}
+
+bool spectrumStart() {
+  static const unsigned int spans[] = {0, 500, 200, 100};
+  spAM = band > BAND_GAP;
+  switch (band) {
+    case BAND_FM: {
+        unsigned int step = (x_spStep == 0) ? 5 : (x_spStep == 2 ? 20 : 10);
+        spListenFreq = frequency;
+        spWindow(LowEdgeSet * 10, HighEdgeSet * 10, spListenFreq, spans[x_spZoom % 4], step);
+        break;
+      }
+    case BAND_OIRT: {
+        unsigned int lo = LowEdgeOIRTSet;
+        while (lo % FREQ_OIRT_STEP_30K != 2) lo++;
+        spListenFreq = frequency_OIRT;
+        spWindow(lo, HighEdgeOIRTSet, spListenFreq, spans[x_spZoom % 4], FREQ_OIRT_STEP_30K);
+        break;
+      }
+    case BAND_LW: {
+        unsigned int step = lwmwstepsize ? FREQ_MW_STEP_10K : FREQ_MW_STEP_9K;
+        spListenFreq = frequency_AM;
+        spWindow((LWLowEdgeSet / step) * step, LWHighEdgeSet, spListenFreq, 0, step);
+        break;
+      }
+    case BAND_MW: {
+        unsigned int step = lwmwstepsize ? FREQ_MW_STEP_10K : FREQ_MW_STEP_9K;
+        spListenFreq = frequency_AM;
+        spWindow(MWLowEdgeSet, MWHighEdgeSet, spListenFreq, 0, step);
+        break;
+      }
+    case BAND_SW: {
+        unsigned int step = x_swStep ? 10 : FREQ_SW_STEP_5K;
+        unsigned int lo = 0, hi = 0;
+        spListenFreq = frequency_AM;
+        if (x_swSpan == 0) swBroadcastBand(spListenFreq, lo, hi);
+        if (hi > lo) {
+          lo = (lo + step - 1) / step * step;
+          spWindow(lo, hi, spListenFreq, 0, step);
+        } else {
+          unsigned int span = (x_swSpan == 1) ? 500 : (x_swSpan == 3 ? 100 : 250);
+          spWindow(SWLowEdgeSet, SWHighEdgeSet, spListenFreq, span, step);
+        }
+        break;
+      }
+    default:
+      return false;
+  }
+  if (spN > SP_MAXPTS) spN = SP_MAXPTS;
+  if (spN < 2) return false;
+
+  byte scale = spAM ? x_amScale : x_spScale;   // the AM spectrum has its own page
+  spLmax = (scale == 0) ? 600 : (scale == 2 ? 1000 : 800);
+  spViewNow = (spAM ? x_amView : x_spView);
+  if (spViewNow == 2 || spViewNow > 3) spViewNow = 3;
+  spFreeWaterfall();
+  if (spViewNow == 2) {
+    spWF = new TFT_eSprite(&tft);
+    spWF->setColorDepth(8);
+    if (spWF->createSprite(SP_W, WF_H) == nullptr) {
+      delete spWF;
+      spWF = nullptr;
+      spViewNow = 3;                        // no memory for the waterfall: gradient
+    } else {
+      spWF->fillSprite(TFT_BLACK);
+      spWF->setScrollRect(0, 0, SP_W, WF_H, TFT_BLACK);
+    }
+  }
+  spYB = (spViewNow == 2) ? WF_TOP - 3 : SP_BOTTOM;
+  spH = spYB - SP_YT;
+  spGradInit();
+
+  for (uint16_t i = 0; i < SP_MAXPTS; i++) {
+    spLevel[i] = SP_NONE;
+    spPeak[i] = SP_NONE;
+    spPrev[i] = SP_NONE;
+  }
+  spListen = spIndexOf(spListenFreq);
+  spCursor = spListen;
+  spSweeping = false;
+  spMutedByUs = false;
+  spAutoOn = true;
+  spSweepCount = 0;
+  spFreqEntry = false;
+  spNoticeUntil = 0;
+  spNotice = "";
+  spTimer = millis();
+  spLastTune = 0;
+
+  spectrumActive = true;
+  menu = true;
+  menuopen = false;
+  spDrawFrame();
+  spBeginSweep();                           // first picture right away
+  return true;
+}
+
+void spectrumExit() {
+  if (!spectrumActive) return;
+  spSweeping = false;
+  spRestoreAudio();
+  spFreeWaterfall();
+  spectrumActive = false;
+  screensavertimer = millis();
+  endMenuKeepRDS();                         // v1.4: the RDS of the station stays (it was cleared on tuning)
+}
+
+// tune the receiver to the cursor (audio + RDS follow immediately)
+static void spTuneCursor() {
+  unsigned int f = spFreq(spCursor);
+  if (f == spListenFreq && spListen == spCursor) {
+    spStopSweep(true);
+    return;
+  }
+  spStopSweep(false);                        // SetFreq() below tunes anyway
+  spListenFreq = f;
+  spListen = spCursor;
+  if (spAM) {
+    frequency_AM = f;
+    switch (band) {
+      case BAND_LW: frequency_LW = f; break;
+      case BAND_MW: frequency_MW = f; break;
+      case BAND_SW: frequency_SW = f; break;
+    }
+    radio.SetFreqAM(f);
+  } else {
+    if (band == BAND_OIRT) frequency_OIRT = f; else frequency = f;
+    radio.SetFreq(f);
+  }
+  radio.clearRDS(fullsearchrds);
+  store = true;
+  tuningtimer = millis();
+  spLastTune = millis();
+  spPanelUpdate(true);
+}
+
+static void spMoveCursor(int delta) {
+  int c = (int)spCursor + delta;
+  if (c < 0) c = 0;
+  if (c > (int)spN - 1) c = spN - 1;
+  if (c == spCursor) return;
+  uint16_t old = spCursor;
+  spCursor = c;
+  spEraseCursorMark(old);
+  spDrawColumn(old);
+  spDrawColumn(spCursor);
+}
+
+void spectrumRotary(bool up) {
+  unsigned long now = millis();
+  int step = (now - spLastRotary < 60) ? 4 : 1;
+  spLastRotary = now;
+  spMoveCursor(up ? step : -step);
+  spTuneCursor();
+}
+
+// Knob press / tap: a narrow window is rebuilt around the cursor. At band
+// edges spWindow() shifts only as far as the band limits allow. Old samples
+// are cleared because their array indices referred to different frequencies.
+void spectrumPress() {
+  if (spSweeping || spFreqEntry) return;
+  if (spSpan && spN > 1) {
+    unsigned int centre = spFreq(spCursor);
+    spWindow(spBandLo, spBandHi, centre, spSpan, spStep);
+    spListen = spIndexOf(spListenFreq);
+    spCursor = spIndexOf(centre);
+    for (uint16_t i = 0; i < SP_MAXPTS; i++) {
+      spLevel[i] = SP_NONE;
+      spPeak[i] = SP_NONE;
+      spPrev[i] = SP_NONE;
+    }
+    spSweepCount = 0;
+    spDrawFrame();
+  }
+  spBeginSweep();
+}
+
+bool spectrumFrequencyInput(int value) {
+  if (!spectrumActive || spFreqEntry) return false;
+  spStopSweep();
+  spFreqEntry = true;
+  OpenFreqInput(value);                      // a spectrum digit is already the first input digit
+  return true;
+}
+
+bool spectrumFrequencyReturn() {
+  if (!spFreqEntry) return false;
+  spFreqEntry = false;
+  if (!spectrumStart()) {
+    spectrumActive = false;
+    menu = false;
+    leave = true;
+    BuildDisplay();
+    SelectBand();
+  }
+  return true;
+}
+
+// BW: pause / resume the automatic refresh (or scan now if it is off)
+void spectrumBW() {
+  if (spAutoIv() == 0) {
+    spectrumPress();
+    return;
+  }
+  spAutoOn = !spAutoOn;
+  if (!spAutoOn) spStopSweep();
+  if (!spAutoOn && spLive()) radio.SetFreq(spListenFreq);   // clean quality data while paused
+  spTimer = millis();
+  spDrawStatus();
+}
+
+// touch while the finger is down (drag on the plot = live tuning)
+static void spTouchDown(uint16_t x, uint16_t y) {
+  if (y >= SP_YT && y < SP_LABELY && x >= SP_X0 && x < SP_X0 + SP_W) {
+    uint16_t idx = (uint32_t)(x - SP_X0) * (spN - 1) / (SP_W - 1);
+    if (idx != spCursor) {
+      spMoveCursor((int)idx - (int)spCursor);
+      spTuneCursor();
+    }
+  }
+}
+
+// short tap (on release)
+void spectrumTouch(uint16_t x, uint16_t y) {
+  if (y < 27 && x >= SP_BTN_X - 8) {
+    spectrumPress();                          // "ОБНОВИТЬ" (or the status corner)
+  } else if (y < 27) {
+    spectrumExit();
+  } else if (y < 137) {
+    spectrumPress();
+  } else {
+    spTouchDown(x, y);
+  }
+}
+
+// leave the spectrum without drawing the radio screen (another screen follows)
+static void spCloseQuiet() {
+  if (!spectrumActive) return;
+  spSweeping = false;
+  spRestoreAudio();
+  spFreeWaterfall();
+  spectrumActive = false;
+}
+
+// ---------------------------------------------------------------------------
+//  v1.4: spectrum on the main screen (FM; wish of the author, like on a photo
+//  of another firmware). The FM band (lower to upper edge of the menu, 100 kHz
+//  steps) in the strip above the radiotext where PTY and PS were; PTY, PI and
+//  PS move up into the frequency field, the boxes SQ / US / CN / MP take the
+//  place of the big level number. The frequency itself is shown big while
+//  tuning (2.5 s after the last change), and always in the corner of the
+//  spectrum together with the level.
+//  A refresh measures the whole band with the tuner's AF check (the same as
+//  the "Спектр FM"), about half a second with the audio muted, then tunes
+//  back: on a tap on the spectrum and every 30 s / 1 min / 5 min (Меню ->
+//  "Спектр FM и AM" -> "На главном экране"). Not while tuning, in menus, with
+//  the screen off or XDR-GTK connected. The column of the station itself
+//  follows its level all the time.
+// ---------------------------------------------------------------------------
+extern bool XDRGTKUSB, XDRGTKTCP;
+extern byte unit, rdsqualityold;
+extern unsigned int ConverterSet;
+extern char programTypePrevious[18];
+extern String PIold, PSold, stationIDold;
+bool msLayout = false;                       // the main screen is drawn with the spectrum
+#define MS_X0 1
+#define MS_W 318
+#define MS_YT 161
+#define MS_H 55                              // 161 .. 215 (the line at 217 stays)
+#define MS_MAXN 260
+#define MS_LBL_W 112                         // label in the top left corner
+#define MS_LBL_H 17
+static int16_t msLev[MS_MAXN];
+static int16_t msPrev[MS_MAXN];             // v1.4.1: the sweep before (colour by change)
+static bool msPrevHave = false;
+static uint16_t msN = 0;
+static unsigned int msLo = 0, msStepF = 10;
+static bool msHave = false;                  // a sweep was made
+static byte msView = 1;                      // 0 RDS block in the frequency field, 1 the frequency
+static unsigned long msFreqT = 0, msSweepT = 0, msLiveT = 0, msBuildT = 0;
+static int msCurX = -1;
+static String msLblOld;
+static uint16_t msGrad[MS_H];
+static uint16_t msCol[MS_H];
+
+static int msScaleDb() {
+  static const byte db[4] = {60, 70, 80, 100};
+  return db[x_msScale % 4];
+}
+
+static void msLoadSettings() {                // 0xFF (bytes added by v1.4) = default
+  byte v;
+  v = EEPROM.readByte(EE_BYTE_X_MSSTEP);  x_msStep = (v == 1) ? 1 : 0;
+  v = EEPROM.readByte(EE_BYTE_X_MSSCALE); x_msScale = (v < 4) ? v : 1;
+  v = EEPROM.readByte(EE_BYTE_X_MSAUDIO); x_msAudio = (v == 1) ? 1 : 0;
+  v = EEPROM.readByte(EE_BYTE_X_MSCOLOR); x_msColor = (v <= 3) ? v : 0;
+  v = EEPROM.readByte(EE_BYTE_X_MSGRID);  x_msGrid = (v == 1) ? 1 : 0;
+  v = EEPROM.readByte(EE_BYTE_X_MSFREQT); x_msFreqT = (v < 3) ? v : 1;
+  v = EEPROM.readByte(EE_BYTE_X_MSLABEL); x_msLabel = (v == 1) ? 1 : 0;
+  v = EEPROM.readByte(EE_BYTE_X_MSKNOB);  x_msKnob = (v == 1) ? 1 : 0;
+}
+
+static void msSaveSettings() {
+  EEPROM.writeByte(EE_BYTE_X_MAINSPEC, x_mainSpec);
+  EEPROM.writeByte(EE_BYTE_X_MSSTEP, x_msStep);
+  EEPROM.writeByte(EE_BYTE_X_MSSCALE, x_msScale);
+  EEPROM.writeByte(EE_BYTE_X_MSAUDIO, x_msAudio);
+  EEPROM.writeByte(EE_BYTE_X_MSCOLOR, x_msColor);
+  EEPROM.writeByte(EE_BYTE_X_MSGRID, x_msGrid);
+  EEPROM.writeByte(EE_BYTE_X_MSFREQT, x_msFreqT);
+  EEPROM.writeByte(EE_BYTE_X_MSLABEL, x_msLabel);
+  EEPROM.writeByte(EE_BYTE_X_MSKNOB, x_msKnob);
+  EEPROM.commit();
+}
+
+static void msDefaultsWrite() {               // the mode stays as it is
+  EEPROM.writeByte(EE_BYTE_X_MSSTEP, 0);
+  EEPROM.writeByte(EE_BYTE_X_MSSCALE, 1);
+  EEPROM.writeByte(EE_BYTE_X_MSAUDIO, 0);
+  EEPROM.writeByte(EE_BYTE_X_MSCOLOR, 0);
+  EEPROM.writeByte(EE_BYTE_X_MSGRID, 0);
+  EEPROM.writeByte(EE_BYTE_X_MSFREQT, 1);
+  EEPROM.writeByte(EE_BYTE_X_MSLABEL, 0);
+  EEPROM.writeByte(EE_BYTE_X_MSKNOB, 0);
+}
+
+// v1.4.1: 0 by level, 1 theme, 2 fill by change, 3 columns by change (as in the FM spectrum)
+static const char *msColorName() {
+  switch (x_msColor) {
+    case 1: return TR("цвета темы", "theme");
+    case 2: return TR("заливка, изменения", "fill, changes");
+    case 3: return TR("столбцы, изменения", "columns, changes");
+    default: return TR("по уровню", "by level");
+  }
+}
+
+static void msColorHint() {
+  if (x_msColor >= 2) {
+    marksHint(2);                            // the same colours as "Сравнение: цвет изменений"
+    return;
+  }
+  popupClearNotes();
+  if (x_msColor == 1) popupNote(TR("Цвета вашей темы", "The colours of your theme"), nullptr, SecondaryColor, SecondaryColorSmooth);
+  else popupNote(TR("Синий - слабый, жёлтый, красный - сильный", "Blue = weak, yellow, red = strong"), nullptr, SecondaryColor, SecondaryColorSmooth);
+}
+
+static unsigned long msFreqHold() {
+  return x_msFreqT == 0 ? 1000UL : (x_msFreqT == 2 ? 5000UL : 2500UL);
+}
+
+bool extrasMsKnobRefresh() {
+  return msLayout && band == BAND_FM && x_msKnob == 0;
+}
+
+static const char *mainSpecName(byte v) {
+  switch (v) {
+    case 1: return TR("по касанию", "on a tap");
+    case 2: return TR("раз в 30 с", "every 30 s");
+    case 3: return TR("раз в минуту", "every minute");
+    case 4: return TR("раз в 5 мин", "every 5 min");
+    default: return txtOff();
+  }
+}
+
+static unsigned long msInterval() {
+  switch (x_mainSpec) {
+    case 2: return 30000UL;
+    case 3: return 60000UL;
+    case 4: return 300000UL;
+    default: return 0;
+  }
+}
+
+bool extrasMsWanted() {
+  return x_mainSpec != 0 && band == BAND_FM;
+}
+
+bool extrasMsHideRds() {
+  return msLayout && msView == 1;
+}
+
+static bool msIdle() {
+  return msLayout && !menu && !screenmute && !seek && !scandxmode && !BWtune && !freqkeypadtune && !freqBandPicker &&
+         !advancedRDS && !afscreen && !rdsstatscreen && !spectrumActive && !bigClockActive && !monActive && !qmActive &&
+         !x_keyLocked && freq_in == 0 && band == BAND_FM;
+}
+
+static void msSetRange() {
+  unsigned int lo = LowEdgeSet * 10, hi = HighEdgeSet * 10;
+  if (hi <= lo) hi = lo + 10;
+  unsigned int step = x_msStep ? 20 : 10;
+  while ((hi - lo) / step + 1 > MS_MAXN) step += 10;
+  if (lo != msLo || step != msStepF || (uint16_t)((hi - lo) / step + 1) != msN) {
+    msLo = lo;
+    msStepF = step;
+    msN = (hi - lo) / step + 1;
+    msHave = false;
+    msPrevHave = false;
+    for (uint16_t i = 0; i < msN; i++) msLev[i] = 0;
+  }
+}
+
+static int msCenterX(uint16_t i) {
+  return MS_X0 + (msN > 1 ? (int32_t)i * (MS_W - 1) / (msN - 1) : 0);
+}
+
+static int16_t msArrAtX(const int16_t *a, int x) {
+  if (msN < 2) return a[0];
+  int32_t num = (int32_t)(x - MS_X0) * (msN - 1);
+  int32_t i = num / (MS_W - 1);
+  if (i < 0) return a[0];
+  if (i >= msN - 1) return a[msN - 1];
+  int ca = msCenterX(i), cb = msCenterX(i + 1);
+  if (cb <= ca) return a[i];
+  return a[i] + (int32_t)(a[i + 1] - a[i]) * (x - ca) / (cb - ca);
+}
+
+static int16_t msLevAtX(int x) {
+  return msArrAtX(msLev, x);
+}
+
+// v1.4.1: the point a pixel column belongs to (columns view)
+static uint16_t msNearest(int x) {
+  if (msN < 2) return 0;
+  int32_t i = ((int32_t)(x - MS_X0) * (msN - 1) + (MS_W - 1) / 2) / (MS_W - 1);
+  if (i < 0) i = 0;
+  if (i >= msN) i = msN - 1;
+  return (uint16_t)i;
+}
+
+static int msLevRow(int16_t lev) {          // row of the top of the fill (0 = top, MS_H = empty)
+  if (lev <= 0) return MS_H;
+  int top = msScaleDb() * 10;
+  int h = (int32_t)lev * MS_H / top;         // 0 .. the scale
+  if (h > MS_H) h = MS_H;
+  return MS_H - h;
+}
+
+static void msDrawX(int x) {
+  if (x < MS_X0 || x >= MS_X0 + MS_W) return;
+  for (int r = 0; r < MS_H; r++) msCol[r] = BackgroundColor;
+  if (!x_msGrid && (x & 3) == 0) {           // faint grid every 20 dBuV
+    for (int g = 200; g < msScaleDb() * 10; g += 200) {
+      int r = msLevRow(g);
+      if (r >= 0 && r < MS_H) msCol[r] = mix565(BackgroundColor, GreyoutColor, 160);
+    }
+  }
+  if (msHave && x_msColor == 3) {           // v1.4.1: columns, colour by change (like the FM spectrum)
+    uint16_t i = msNearest(x);
+    bool gap = (msN > 1 && (MS_W - 1) / (msN - 1) >= 3 && x + 1 < MS_X0 + MS_W && msNearest(x + 1) != i);
+    if (!gap) {
+      int yt = msLevRow(msLev[i]);
+      uint16_t col = spTrendColor(spTrend(msLev[i], msPrevHave ? msPrev[i] : SP_NONE), spBaseColor());
+      for (int r = yt; r < MS_H; r++) msCol[r] = col;
+    }
+  } else if (msHave) {
+    int16_t lev = msLevAtX(x);
+    int yt = msLevRow(lev);
+    if (x_msColor == 2) {                    // v1.4.1: fill, colour by change: theme colour = as before,
+      uint16_t col = spTrendColor(spTrend(lev, msPrevHave ? msArrAtX(msPrev, x) : SP_NONE), spBaseColor());   // green up, red down, blue new
+      for (int r = yt; r < MS_H; r++) msCol[r] = col;
+    } else {
+      for (int r = yt; r < MS_H; r++) msCol[r] = msGrad[r];
+    }
+    if (yt < MS_H) {                         // white outline towards the left neighbour
+      int yp = (x > MS_X0) ? msLevRow(msLevAtX(x - 1)) : yt;
+      if (yp >= MS_H) yp = yt;
+      for (int r = min(yt, yp); r <= max(yt, yp) && r < MS_H; r++) msCol[r] = 0xFFFF;
+    }
+  }
+  if (x == msCurX) for (int r = 0; r < MS_H; r++) msCol[r] = (r & 1) ? FreqColor : msCol[r];
+  int r0 = (!x_msLabel && x < MS_X0 + MS_LBL_W) ? MS_LBL_H : 0;   // the label corner is kept free
+  tft.pushImage(x, MS_YT + r0, 1, MS_H - r0, msCol + r0);
+}
+
+static void msDrawAll() {
+  for (int x = MS_X0; x < MS_X0 + MS_W; x++) msDrawX(x);
+}
+
+static int msLevelUnits(int lev) {           // 0.1 dBuV -> the unit of the menu
+  if (unit == 1) return ((lev * 100) + 10875) / 1000;
+  if (unit == 2) return (int)round((float(lev) / 10.0 - 10.0 * log10(75) - 90.0));
+  return lev / 10;
+}
+
+static void msLabel(bool force) {
+  if (x_msLabel) return;
+  unsigned int f = frequency + ConverterSet * 100;
+  String t = String(f / 100) + "." + (f % 100 < 10 ? "0" : "") + String(f % 100) + "  " + String(msLevelUnits(SStatus)) + " " + unitString[unit];
+  if (!force && t == msLblOld) return;
+  msLblOld = t;
+  tft.fillRect(MS_X0, MS_YT, MS_LBL_W, MS_LBL_H, BackgroundColor);
+  tftPrint(ALEFT, t, MS_X0 + 2, MS_YT + 1, FreqColor, FreqColorSmooth, 16);
+}
+
+static void msCursor() {
+  int nx = -1;
+  if (frequency >= msLo && frequency <= msLo + (msN - 1) * msStepF && msN > 1)
+    nx = MS_X0 + (int32_t)(frequency - msLo) * (MS_W - 1) / ((msN - 1) * msStepF);
+  if (nx == msCurX) return;
+  int ox = msCurX;
+  msCurX = nx;
+  if (ox >= 0) msDrawX(ox);
+  if (nx >= 0) msDrawX(nx);
+}
+
+// the level of the station itself into its point (between two sweeps)
+static void msLive() {
+  if (!msHave || msN == 0 || frequency < msLo) return;
+  uint32_t i = (frequency - msLo + msStepF / 2) / msStepF;
+  if (i >= msN) return;
+  int16_t lev = SStatus < 0 ? 0 : SStatus;
+  if (abs(lev - msLev[i]) < 10) return;
+  msLev[i] = lev;
+  int xa = msCenterX(i > 0 ? i - 1 : 0), xb = msCenterX(i + 1 < msN ? i + 1 : i);
+  for (int x = xa; x <= xb; x++) msDrawX(x);
+}
+
+static void msSweep() {
+  if (msN == 0) return;
+  bool wasMuted = radio.mute;
+  if (!wasMuted && !x_msAudio) radio.setMute();
+  if (msHave) {                              // v1.4.1: kept for the colour by change
+    memcpy(msPrev, msLev, msN * sizeof(int16_t));
+    msPrevHave = true;
+  }
+  for (uint16_t i = 0; i < msN; i++) {
+    unsigned int f = msLo + i * msStepF;
+    unsigned int d = (f > frequency) ? f - frequency : frequency - f;
+    if (d * 2 < msStepF) msLev[i] = SStatus < 0 ? 0 : SStatus;   // the station itself: no AF check on it
+    else {
+      int16_t lev = spMeasureFM(f);
+      msLev[i] = lev < 0 ? 0 : lev;
+    }
+  }
+  radio.SetFreq(frequency);                  // the AF checks leave the quality data of the last one
+  if (!wasMuted && !x_msAudio && !SQ && !x_userMute) radio.setUnMute();
+  msHave = true;
+  msSweepT = millis();
+  tuningtimer = millis();
+  msDrawAll();
+  msLabel(true);
+}
+
+// BuildDisplay(): draw the spectrum strip (the data is kept)
+void extrasMsBuild() {
+  if (!msLayout) return;
+  for (int r = 0; r < MS_H; r++) {
+    int t = (int32_t)(MS_H - 1 - r) * 1023 / (MS_H - 1);
+    msGrad[r] = x_msColor ? mix565(mix565(BackgroundColor, InsignificantColor, 110), FreqColor, (uint8_t)(t / 4)) : spGradColor(t);
+  }
+  msSetRange();
+  msCurX = -1;
+  msView = 1;
+  msFreqT = millis();
+  msBuildT = millis();
+  msDrawAll();
+  msCursor();
+  msLabel(true);
+}
+
+// ShowFreq() / ShowNum(): the frequency field shows the frequency (2.5 s)
+bool extrasMsShowFreq() {
+  if (!msLayout) return true;
+  msView = 1;
+  msFreqT = millis();
+  return true;
+}
+
+void extrasMsTap() {
+  if (!msLayout || band != BAND_FM) return;
+  extrasClick(false);
+  msSweep();
+}
+
+// the station has a name to show in the field: RDS PS (or the cell name)
+static bool msHasName() {
+  String n;
+  if (extrasCellNameShown(n)) return true;
+  n = radio.rds.stationName;
+  n.trim();
+  return n.length() > 0;
+}
+
+// the big frequency in the field (like ShowFreq(0), without its side effects)
+static void msDrawFreq() {
+  unsigned int f = frequency + ConverterSet * 100;
+  FrequencySprite.loadFont(freqFontData());
+  FrequencySprite.fillSprite(BackgroundColor);
+  FrequencySprite.setTextDatum(TR_DATUM);
+  FrequencySprite.setTextColor(FreqColor, FreqColorSmooth, false);
+  FrequencySprite.drawString(String(f / 100) + "." + (f % 100 < 10 ? "0" : "") + String(f % 100) + " ", 218, -6);
+  FrequencySprite.pushSprite(46, 46);
+  FrequencySprite.unloadFont();
+}
+
+// knob held 1 s on the main screen with the spectrum: refresh it
+bool extrasMsHold(int pin) {
+  if (!extrasMsKnobRefresh()) return false;
+  unsigned long t0 = millis();
+  while (digitalRead(pin) == LOW && millis() - t0 < 1000) delay(10);
+  if (digitalRead(pin) != LOW) return false;  // a short press: the usual action
+  msSweep();
+  while (digitalRead(pin) == LOW) delay(20);
+  return true;
+}
+
+static void msStep() {
+  if (!msLayout) return;
+  if (band != BAND_FM) return;
+  unsigned long now = millis();
+  if (!msIdle()) return;
+  msCursor();
+  if (now - msLiveT >= 500) {
+    msLiveT = now;
+    msLive();
+    msLabel(false);
+  }
+  // back to the RDS block after tuning - only when the station has a name
+  // (without RDS the frequency stays); and back to the frequency if it is gone
+  static unsigned long nameT = 0;
+  static bool named = false;
+  if (now - nameT >= 250) {
+    nameT = now;
+    named = msHasName();
+  }
+  if (msView == 0 && !named) {
+    msView = 1;
+    msFreqT = now - msFreqHold();
+    msDrawFreq();
+  }
+  if (msView == 1 && now - msFreqT > msFreqHold() && named) {
+    msView = 0;
+    tft.fillRect(46, 46, 200, 50, BackgroundColor);
+    PSold = " ";
+    programTypePrevious[0] = 0;
+    PIold = " ";
+    stationIDold = " ";
+    rdsqualityold = 255;
+  }
+  // automatic refresh (and the first picture)
+  if (XDRGTKUSB || XDRGTKTCP) return;
+  if (now - tuningtimer < 3000 || now - msBuildT < 1500) return;
+  unsigned long iv = msInterval();
+  if (!msHave || (iv && now - msSweepT >= iv)) msSweep();
+}
+
+// ---------------------------------------------------------------------------
+//  Big clock: full screen 7-segment clock with date, alarm and station.
+//  Any key, the knob or a tap closes it; a long touch opens the quick menu.
+// ---------------------------------------------------------------------------
+#define BC_Y 40
+#define BC_H 112
+#define BC_W 62
+#define BC_T 12
+#define BC_BAR 164
+
+static int bcOldMin = -3, bcOldSec = -1;
+static String bcOldTopL, bcOldTopR, bcOldStation;
+static unsigned long bcTimer = 0;
+static void drawSnowflake(int x, int y, int r, uint16_t color);
+static const uint8_t seg7[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};   // bit 0 = a ... bit 6 = g
+
+static void bcDigit(int x, int d, uint16_t on, uint16_t off) {
+  const int y = BC_Y, w = BC_W, h = BC_H, t = BC_T, g = 2, hh = BC_H / 2, r = BC_T / 2;
+  uint8_t m = (d >= 0 && d <= 9) ? seg7[d] : 0x40;            // "-" when the time is unknown
+  int hw = w - t - 2 * g, vh = hh - t / 2 - 2 * g;
+  tft.fillRoundRect(x + t / 2 + g, y, hw, t, r, (m & 0x01) ? on : off);                // a
+  tft.fillRoundRect(x + w - t, y + t / 2 + g, t, vh, r, (m & 0x02) ? on : off);         // b
+  tft.fillRoundRect(x + w - t, y + hh + g, t, vh, r, (m & 0x04) ? on : off);            // c
+  tft.fillRoundRect(x + t / 2 + g, y + h - t, hw, t, r, (m & 0x08) ? on : off);         // d
+  tft.fillRoundRect(x, y + hh + g, t, vh, r, (m & 0x10) ? on : off);                    // e
+  tft.fillRoundRect(x, y + t / 2 + g, t, vh, r, (m & 0x20) ? on : off);                 // f
+  tft.fillRoundRect(x + t / 2 + g, y + hh - t / 2, hw, t, r, (m & 0x40) ? on : off);    // g
+}
+
+static String bcDateText(const struct tm &tmv) {
+  static const char* const wdRU[7] = {"Воскресенье", "Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота"};
+  static const char* const wdEN[7] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+  static const char* const moRU[12] = {"января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"};
+  static const char* const moEN[12] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
+  int wd = tmv.tm_wday % 7, mo = tmv.tm_mon % 12;
+  return String(RU() ? wdRU[wd] : wdEN[wd]) + ", " + String(tmv.tm_mday) + " " + (RU() ? moRU[mo] : moEN[mo]);
+}
+
+static void bigClockUpdate() {
+  bool valid = clockValid();
+  struct tm tmv;
+  memset(&tmv, 0, sizeof(tmv));
+  if (valid) {
+    time_t utc = rtc.getEpoch();
+    time_t lt = utc + localOffset(utc);
+    localtime_r(&lt, &tmv);
+  }
+  uint16_t on = FreqColor, off = mix565(BackgroundColor, FreqColor, 24);
+
+  // digits (only when the minute changed)
+  int key = valid ? tmv.tm_hour * 60 + tmv.tm_min : -2;
+  if (key != bcOldMin) {
+    bcOldMin = key;
+    bcDigit(8, valid ? tmv.tm_hour / 10 : -1, on, off);
+    bcDigit(80, valid ? tmv.tm_hour % 10 : -1, on, off);
+    bcDigit(178, valid ? tmv.tm_min / 10 : -1, on, off);
+    bcDigit(250, valid ? tmv.tm_min % 10 : -1, on, off);
+  }
+
+  int sec = valid ? tmv.tm_sec : 0;
+  if (sec == bcOldSec) return;
+  bcOldSec = sec;
+
+  // blinking colon and the seconds bar
+  uint16_t colon = (!valid || (sec & 1) == 0) ? on : off;
+  tft.fillRoundRect(154, BC_Y + 28, 12, 12, 3, colon);
+  tft.fillRoundRect(154, BC_Y + BC_H - 40, 12, 12, 3, colon);
+  if (x_clockSec && valid) {
+    int w = sec * 304 / 59;
+    tft.fillRect(8, BC_BAR, w, 4, SecondaryColor);
+    tft.fillRect(8 + w, BC_BAR, 304 - w, 4, off);
+  }
+
+  // top line: date left, sleep timer / alarm right
+  bool newYearMinute = valid && tmv.tm_mon == 0 && tmv.tm_mday == 1 && tmv.tm_hour == 0 && tmv.tm_min == 0;
+  String tl = !valid ? String(TR("Часы не установлены", "Clock is not set")) :
+              newYearMinute ? String(TR("С Новым годом!", "Happy New Year!")) : bcDateText(tmv);
+  String ta = x_alarmOn ? two(x_alarmHour) + ":" + two(x_alarmMin) : String("");
+  String ts = sleepEnd ? String(TR("Сон ", "Off ")) + String(sleepMinutesLeft()) + TR("м", "m") : String("");
+  String tr = ts + "|" + ta;
+  if (tl != bcOldTopL || tr != bcOldTopR) {
+    bcOldTopL = tl;
+    bcOldTopR = tr;
+    tft.fillRect(0, 0, 320, 30, BackgroundColor);
+    tftPrint(ALEFT, tl, 8, 8, ActiveColor, ActiveColorSmooth, 16);
+    int xr = 316;
+    if (ta.length()) {                       // alarm time with the bell in front
+      tftPrint(ARIGHT, ta, xr, 8, PrimaryColor, PrimaryColorSmooth, 16);
+      xr -= 31 + 12;
+      tft.drawBitmap(xr, 11, bellIcon, 8, 8, PrimaryColor);
+      xr -= 8;
+    }
+    if (ts.length()) tftPrint(ARIGHT, ts, xr, 8, SecondaryColor, SecondaryColorSmooth, 16);
+    if (valid && (tmv.tm_mon == 11 || tmv.tm_mon == 0)) drawSnowflake(306, 34, 4, GreyoutColor);
+  }
+
+  // station: RDS name (or frequency) and a second line
+  String ps = stationDisplayName();          // v1.4: cell name for stations without RDS (or as the option says)
+  String f = freqText(band, bandFrequency(band), true);
+  String l1 = ps.length() ? ps : f;
+  int16_t lev = SStatus < 0 ? 0 : SStatus;
+  String l2 = (ps.length() ? f : String(bandName(band))) + " · " + String(lev / 10) + "." + String(lev % 10) + " dBµV";
+  if (x_userMute) l2 += TR(" · без звука", " · muted");
+  else if (band < BAND_GAP) l2 += (StereoToggle && radio.getStereoStatus()) ? " · ST" : " · MONO";
+  else l2 += String(" · ") + bandName(band);
+  if (l1 + "|" + l2 != bcOldStation) {
+    bcOldStation = l1 + "|" + l2;
+    tft.fillRect(0, 172, 320, 68, BackgroundColor);
+    tftPrint(ACENTER, l1, 160, 176, ps.length() ? RDSColor : ActiveColor, ps.length() ? RDSColorSmooth : ActiveColorSmooth, 28);
+    tftPrint(ACENTER, l2, 160, 212, SecondaryColor, SecondaryColorSmooth, 16);
+  }
+}
+
+static void bigClockDraw(bool full) {
+  if (full) {
+    tft.fillScreen(BackgroundColor);
+    bcOldMin = -3;
+    bcOldSec = -1;
+    bcOldTopL = "\x01";
+    bcOldTopR = "\x01";
+    bcOldStation = "\x01";
+  }
+  bigClockUpdate();
+}
+
+static void bigClockOpen() {
+  if (bigClockActive) return;
+  if (qmActive) qmClose(false);
+  spCloseQuiet();
+  // v1.3.1: opened over the screensaver, the clock takes the screen back at the
+  // normal brightness (the night mode still dims it). Left at the screensaver's
+  // 1 % it was there but could not be seen; a switched off panel showed nothing.
+  bool wake = screensavertriggered;
+  if (wake) {
+    if (screenmute) {
+      screenmute = false;
+      tft.writecommand(0x11);                // panel out of sleep
+      delay(120);
+    }
+    screensavertriggered = false;
+  }
+  bigClockActive = true;
+  menu = true;
+  menuopen = false;
+  bcTimer = millis();
+  bigClockDraw(true);
+  if (wake) setBacklightPWM(backlightFull());
+}
+
+static void bigClockClose(bool redraw) {
+  if (!bigClockActive) return;
+  bigClockActive = false;
+  tottimer = millis();                       // the idle timer starts again
+  screensavertimer = millis();
+  if (screensavertriggered && !screenmute) WakeToSleep(false);   // (the clock clears the screensaver when it opens)
+  if (redraw) endMenuKeepRDS();
+}
+
+static void bigClockStep() {
+  if (band < BAND_GAP && millis() - tuningtimer >= 200) radio.readRDS(showrdserrors);
+  if (millis() - bcTimer >= 200) {
+    bcTimer = millis();
+    bigClockUpdate();
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  Signal monitor (build 21): the level of the tuned station as a big number,
+//  a bar with the maximum, and a graph over 1 / 5 / 30 minutes - to aim an
+//  antenna, or to watch fading and tropospheric openings.
+//  Knob = tune, knob press / Enter / tap = reset (max, min, graph),
+//  BW = time window, MODE / BAND / "ВЫХОД" = back.
+//  Main menu -> "SverTEF MOD" -> "Монитор сигнала", or an assigned key.
+// ---------------------------------------------------------------------------
+#define MON_X0   24
+#define MON_W    292
+#define MON_YT   122
+#define MON_YB   212                         // graph: MON_YT .. MON_YB - 1
+#define MON_LMAX 800                         // 80 dBuV full scale
+static int16_t monHist[MON_W];
+static uint16_t monN = 0;
+static byte monWin = 1;                      // 0: 1 min, 1: 5 min, 2: 30 min
+static const byte monWinMin[] = {1, 5, 30};
+static int32_t monAcc = 0;
+static uint16_t monAccN = 0;
+static unsigned long monReadT = 0, monSampT = 0, monRdsT = 0, monDrawT = 0;
+static int16_t monNow = SP_NONE, monMax = SP_NONE, monMin = SP_NONE;
+static int monQ = 0;                         // FM: noise / multipath, 0.1 %, smoothed
+static uint16_t monUSN = 0, monWAM = 0;
+static int monOldNum = -32000;
+static String monOldTop, monOldInfo, monOldInfo2;
+
+static bool monAM() {
+  return band > BAND_GAP;
+}
+
+static bool monRead(int16_t &lev) {
+  if (monAM()) {
+    int16_t l = 0, off = 0;
+    uint16_t noise = 0, cc = 0, bw = 0, mod = 0;
+    int8_t snr = 0;
+    radio.getStatusAM(l, noise, cc, off, bw, mod, snr);
+    lev = l;
+    monUSN = monWAM = 0;
+    return true;
+  }
+  uint16_t status = 0, usn = 0, wam = 0, bw = 0, mod = 0;
+  int16_t l = 0, off = 0;
+  int8_t snr = 0;
+  devTEF_Radio_Get_Quality_Status(&status, &l, &usn, &wam, &off, &bw, &mod, &snr);
+  if ((status & 0x8000) || (status & 0x3FF) < 20) return false;
+  lev = l;
+  monUSN = usn;
+  monWAM = wam;
+  return true;
+}
+
+static int monY(int16_t v) {
+  if (v < 0) v = 0;
+  if (v > MON_LMAX) v = MON_LMAX;
+  return MON_YB - (int)((int32_t)v * (MON_YB - MON_YT) / MON_LMAX);
+}
+
+static uint16_t monColor(int16_t v) {
+  if (v >= 600) return SignificantColor;
+  if (v >= 400) return PrimaryColor;
+  if (v >= 150) return InsignificantColor;
+  return GreyoutColor;
+}
+
+static void monDrawCol(int x) {
+  int i = (int)monN - MON_W + x;
+  int16_t v = (i >= 0) ? monHist[i] : SP_NONE;
+  int yt = (v != SP_NONE && v > 0) ? monY(v) : MON_YB;
+  int X = MON_X0 + x;
+  if (yt > MON_YT) tft.drawFastVLine(X, MON_YT, yt - MON_YT, BackgroundColor);
+  if (yt < MON_YB) {
+    tft.drawFastVLine(X, yt, MON_YB - yt, monColor(v));
+    tft.drawPixel(X, yt, ActiveColor);                      // outline
+  }
+  if ((x & 3) == 0) {                                       // grid every 20 dB
+    for (int g = 200; g < MON_LMAX; g += 200) {
+      int y = monY(g);
+      if (y < yt) tft.drawPixel(X, y, GreyoutColor);
+    }
+  }
+  if (monMax != SP_NONE && x % 3 == 0) {                    // dotted line: the maximum
+    int y = monY(monMax);
+    if (y < yt && y > MON_YT) tft.drawPixel(X, y, SecondaryColor);
+  }
+}
+
+static void monDrawGraph() {
+  for (int x = 0; x < MON_W; x++) monDrawCol(x);
+}
+
+static String monDb(int16_t v) {
+  if (v == SP_NONE) return "--";
+  if (v < 0) v = 0;
+  return String(v / 10) + "." + String(v % 10);
+}
+
+static void monDrawTop() {
+  bool touch = (hardwaremodel == PORTABLE_TOUCH_ILI9341);
+  tft.fillRect(1, 1, 318, 26, BackgroundColor);
+  tftPrint(ALEFT, TR("МОНИТОР СИГНАЛА", "SIGNAL MONITOR"), 6, 6, PrimaryColor, PrimaryColorSmooth, 16);
+  if (touch) {
+    uiButton(tft, 236, 3, 80, 22);
+    tftPrint(ACENTER, TR("ВЫХОД", "EXIT"), 276, 6, uiOnFrameColor(), ui_bMid, 16);
+  } else {
+    tftPrint(ARIGHT, TR("MODE - выход", "MODE - exit"), 314, 6, SecondaryColor, SecondaryColorSmooth, 16);
+  }
+}
+
+static void monDrawLabels() {
+  tft.fillRect(1, MON_YB + 1, 318, 238 - MON_YB, BackgroundColor);
+  tftPrint(ALEFT, String("-") + String(monWinMin[monWin]) + TR(" мин", " min"), MON_X0, SP_LABELY, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ACENTER, TR("BW окно, ручка - частота", "BW window, knob tunes"), MON_X0 + MON_W / 2, SP_LABELY, GreyoutColor, BackgroundColor, 16);
+  tftPrint(ARIGHT, TR("сейчас", "now"), MON_X0 + MON_W, SP_LABELY, ActiveColor, ActiveColorSmooth, 16);
+}
+
+static void monDrawPanel(bool force) {
+  // big level number
+  int num = (monNow == SP_NONE) ? -1 : max(0, (int)monNow);
+  if (force || num != monOldNum) {
+    monOldNum = num;
+    drawBigFrequency(num < 0 ? String("") : monDb(num), 4, 28, FreqColor, FreqColorSmooth);
+    tft.fillRect(206, 30, 50, 18, BackgroundColor);
+    tftPrint(ALEFT, "dBμV", 208, 32, ActiveColor, ActiveColorSmooth, 16);
+  }
+  // station: frequency and RDS name
+  String ps = stationDisplayName();          // v1.4: also the cell name
+  String top = freqText(band, bandFrequency(band), true) + "|" + ps;
+  if (force || top != monOldTop) {
+    monOldTop = top;
+    tft.fillRect(222, 50, 96, 30, BackgroundColor);
+    tftPrint(ARIGHT, freqText(band, bandFrequency(band), true), 314, 50, ActiveColor, ActiveColorSmooth, 16);
+    if (ps.length()) tftPrint(ARIGHT, ps, 314, 64, RDSColor, RDSColorSmooth, 16);
+  }
+  // bar with the maximum
+  int lev = (monNow == SP_NONE) ? 0 : constrain(monNow / 10, 0, 80);
+  int w = lev * 312 / 80;
+  tft.fillRect(4, 82

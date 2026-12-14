@@ -1,0 +1,960 @@
+// ============================================================================
+//  SverTEF MOD extras (DP-666 and other TEF6686 + ESP32 receivers) — see extras.h
+//
+//  * Sleep timer   : 15…120 min, volume fades out during the last minute,
+//                    then the radio goes to standby (deep sleep).
+//  * Radio alarm   : removed in 1.6.0 because its wake behaviour was unreliable.
+//  * Night mode    : warm yellow palette + dimmed backlight, manual or 22:00-07:00.
+//  * Russian clock : 24 h clock and "Вс 25.10" style date in the top bar.
+//  * Band spectrum : live bandscope of the current band (FM/OIRT/LW/MW/SW)
+//                    with bars / line views and its own settings.
+//  * Mod menu      : "Мод v1.2" hub with the pages Extras, Spectrum, Sound &
+//                    screen, own theme, Keys, mod information and credits.
+//  * Keys          : MODE short/long and the long press of BW, BAND, the
+//                    encoder and key 0 can be given other actions.
+//  * Quick menu    : long touch or long press of key 0, two pages.
+//  * Big clock     : full screen clock (also after N minutes idle).
+//  * Key lock, mute, previous station, sound profiles (Pop/Rock/Jazz...).
+//  * Own theme     : 8 colours picked from a palette; all menus are drawn in
+//                    the colours of the current theme.
+//
+//  Author of the mod: SverRadio Lesnoy, co-author: Fromkist. This is a modification of the
+//  TEF6686_ESP32 firmware, not a firmware of its own.
+//  Part of SverTEF MOD, a modification of TEF6686_ESP32 (PE5PVB et al.), GPL-3.0.
+// ============================================================================
+#include "extras.h"
+#include "frequency_input.h"
+#include "constants.h"
+#include "TEF668X.h"
+#include "Tuner_Drv_Lithio.h"
+#include "rtc_rx8010.h"
+#include <EEPROM.h>
+#include <SPIFFS.h>
+#include <Wire.h>
+#include <ESP32Time.h>
+#include <WiFi.h>
+#include <esp_sleep.h>
+#include <sys/time.h>
+
+#define X_BACKLIGHT_PIN 2
+
+// ---------------------------------------------------------------------------
+//  Globals living in TEF6686_ESP32.ino / other modules
+// ---------------------------------------------------------------------------
+extern TFT_eSPI tft;
+extern TEF6686 radio;
+extern ESP32Time rtc;
+extern TFT_eSprite FullLineSprite;
+extern TFT_eSprite PSSprite;
+extern TFT_eSprite OneBigLineSprite;
+extern TFT_eSprite FrequencySprite;          // v1.4: main-screen spectrum
+
+extern bool menu, menuopen, screenmute, screensavertriggered, rtcset, NTPupdated;
+extern bool autoDST, leave, store, advancedRDS, afscreen, rdsstatscreen;
+extern bool freqkeypadtune, freqBandPicker, fullsearchrds, touchrepeat;
+extern bool lwmwstepsize, seek, scandxmode;
+extern byte submenu, menuitem, menupage, language, band, ContrastSet, hardwaremodel, CurrentTheme;
+extern byte TEF;
+extern int menuoption;
+extern int8_t VolSet, NTPoffset;
+extern unsigned int frequency, frequency_OIRT, frequency_AM, frequency_LW, frequency_MW, frequency_SW;
+extern unsigned int LowEdgeSet, HighEdgeSet, LowEdgeOIRTSet, HighEdgeOIRTSet;
+extern unsigned int MWLowEdgeSet, MWHighEdgeSet, LWLowEdgeSet, LWHighEdgeSet, SWLowEdgeSet, SWHighEdgeSet;
+extern unsigned long tottimer, tuningtimer, screensavertimer;
+extern String rds_clockold;
+
+extern int PrimaryColor, PrimaryColorSmooth, SecondaryColor, SecondaryColorSmooth;
+extern int FrameColor, GreyoutColor, BackgroundColor, ActiveColor, ActiveColorSmooth;
+extern int FreqColor, FreqColorSmooth, SignificantColor, SignificantColorSmooth;
+extern int InsignificantColor, InsignificantColorSmooth, StereoColor, StereoColorSmooth;
+extern int RDSColor, RDSColorSmooth, RDSDropoutColor, RDSDropoutColorSmooth;
+extern int BarSignificantColor, BarInsignificantColor, ModBarSignificantColor, ModBarInsignificantColor;
+extern int BWAutoColor, BWAutoColorSmooth, BatteryValueColor, BatteryValueColorSmooth;
+extern int WifiColorLow, WifiColorHigh;
+
+void BuildDisplay();
+void BuildMenu();
+void BuildAdvancedRDS();
+void BuildAFScreen();
+void BuildRDSStatScreen();
+void SelectBand();
+void endMenu();
+void EdgeBeeper();
+void TuneUp();
+void TuneDown();
+void deepSleep();
+void WakeToSleep(bool yes);
+void doTheme();
+void ShowFreq(int mode);
+void Infoboxprint(const char* input);
+void showAboutBox();
+void doTuneMode();
+void doStereoToggle();
+void MuteScreen(bool setting);
+void openMainMenu();
+void doBandToggle();
+void BuildBWSelector();
+void BWSelectorOpen();
+void doTouchEvent(uint16_t x, uint16_t y);
+void UpdateFonts(byte mode);
+extern int rotary;
+extern uint16_t TouchCalData[5];
+extern const size_t language_totalnumber;
+extern bool invertdisplay;
+extern byte displayflip, rotarymode;
+void drawBigFrequency(const String &txt, int16_t x, int16_t y, int color, int smoothcolor);
+const char* textUI(uint16_t number);
+extern bool touch_detect, firstTouchHandled, StereoToggle, usesquelch, autosquelch, BWtune;
+extern bool fixedsquelch;
+extern byte squelchlevel;
+extern bool SQ;
+byte SquelchMode();
+void SetSquelchMode(byte mode);
+int SquelchLevelValue();
+void drawIcon(int x, int y, const uint8_t *mask, int w, int h, int color);
+extern int OStatusold;
+extern mem presets[];
+extern byte memorypos, memoryposprevious, tunemode;
+extern bool memorystore;                    // v1.4
+void ShowTuneMode();
+void ShowNum(int val, int color, int colorSmooth);
+void DoMemoryPosTune();
+void ShowMemoryPos();
+void showFreqKeypad();
+void OpenFreqInput(int value);
+extern int16_t SStatus;
+extern int16_t OStatus;
+extern uint16_t USN, WAM;
+extern byte fmscansens, scanhold;
+extern byte showrdserrors, BWset;
+extern byte fmdeemphasis, HighCutLevel, HighCutOffset, StereoLevel;
+extern byte poweroptions;
+static void popupNote(const char* line1, const char* line2, int color, int smooth);
+static bool clockValid();
+static String localTimeText();
+static bool clockSetEdit();
+extern byte bandFM;
+void StoreFrequency();
+void StoreMemoryPos(uint8_t _pos);
+void showMenuOpenTouchButtons();
+extern int freq_in;
+void tftPrint(int8_t offset, const String & text, int16_t x, int16_t y, int color, int smoothcolor, uint8_t fontsize);
+String shortLine(String text);
+bool isDST(time_t t);
+
+// ---------------------------------------------------------------------------
+//  State
+// ---------------------------------------------------------------------------
+bool spectrumActive = false;
+bool nightActive = false;
+
+static byte x_alarmOn, x_alarmHour, x_alarmMin, x_alarmDays, x_alarmBand;
+static unsigned int x_alarmFreq;
+static byte x_nightMode, x_ruClock, x_nightLevel;
+static byte x_clockSync = 0;                 // 1.5.1: 0 RDS and Wi-Fi set the clock, 1 Wi-Fi only, 2 by hand only
+static byte x_alarmAutoOff;                // minutes, 0 = never
+static byte x_spView, x_spStep, x_spZoom, x_spScale, x_spPeaks, x_spGrid, x_spPause, x_spAudio;
+static byte x_amBand = 0, x_swSpan = 0, x_swStep = 0, x_amSpeed = 1, x_amView = 0, x_amScale = 1, x_amAuto = 0;   // AM spectrum
+static byte x_amMarks = 2;                  // AM spectrum: compare scans (x_spPeaks is the FM one: 0 off, 1 maxima, 2 colour by change)
+static bool spectrumOpenFM();
+static bool spectrumOpenAM();
+static byte spAMTarget();
+static void recentPush(byte b, unsigned int f);
+static void recentNamePS();
+static void recentOpen();
+static void dxhOpen(bool fromMenu = false);  // v1.4.1: DX hunter (1.5: also from its settings page)
+static String dxhCountText();
+static void dxhStep(unsigned long now);
+static void dxhManualSave();
+static void keyTestDraw(bool force);
+static void keyTestStep(unsigned long now);
+static byte spMarks();
+static const char* marksName(byte m);
+static void marksHint(byte m);
+static const char* stereoName(byte s);
+static byte x_keys[KEYSLOT_COUNT];          // assigned actions, see KEYSLOT_*
+static byte x_sound = 0;                    // sound profile, 0 = the user's own settings
+static byte x_uiFont = 0;                   // interface font, 0 = standard
+static byte x_stereoIcon = 1;               // stereo indicator: 0 rings, 1 headphones, 2 ST
+static byte x_rdsIcon = 0;                  // build 20: RDS indicator: 0 logo, 1 the letters RDS
+static byte x_eqBass = 0;                   // build 20: equalizer, low cut step 0..4
+static byte x_eqTreble = 4;                 // build 20: equalizer, treble 0..5 = -4..+1
+static byte x_memFrom = 0, x_memTo = EE_PRESETS_CNT - 1;   // build 22: memory tools range (0-based)
+static bool memKP = false;                  // build 22: keypad open for a memory cell number
+static byte x_askName = 1;                  // v1.3.5: name editor after storing a station
+static byte x_showName = 1;                 // cell name in the PS field: 0 no, 1 only stations without RDS (1.5), 2 always (v1.4)
+static byte x_sqLevel = 20;                 // v1.4: DP-666 manual squelch level, dBuV
+static byte x_mainSpec = 0;                 // v1.4: main-screen spectrum: 0 off, 1 on a tap, 2 30 s, 3 1 min, 4 5 min
+static byte x_msStep = 0, x_msScale = 1, x_msAudio = 0, x_msColor = 0, x_msGrid = 0, x_msFreqT = 1, x_msLabel = 0, x_msKnob = 0;
+// 1.5: DX hunter settings (EEPROM) and the state the settings page needs
+static byte x_dxhOn = 1, x_dxhBeep = 0, x_dxhHold = 1, x_dxhMin = 0, x_dxhScan = 0, x_dxhShow = 1;
+static byte x_dxhNoRds = 2;                 // 1.5.1: stations without RDS: 0 not logged, 1..3 after 5 / 10 / 20 s
+static byte dxhN = 0;
+static bool dxhLoaded = false, dxhClearArm = false;
+static byte dxhNotify = 1, dxhSort = 0;      // in the journal file: notice of new stations, sorting 0 recent, 1 frequency, 2 signal
+static byte dxhNoRdsSec();
+static void dxhLoad();
+static bool dxhSave();
+static void dxhSaveSoon(unsigned long ms);
+static void dxhClear();
+static const char *dxhSortName();
+static void dxhLoadSettings();
+static void dxhSaveSettings();
+static void dxhDefaultsWrite();
+static int msLevelUnits(int lev);
+extern byte unit;
+static void msStep();
+static const char *mainSpecName(byte v);
+static void msLoadSettings();
+static void msSaveSettings();
+static void msDefaultsWrite();
+static const char *msColorName();
+static void msColorHint();
+static int msScaleDb();
+static byte x_encSens = 0;                  // encoder: 0 normal, 1 high (half a detent cycle), 2 very high (every transition)
+static byte x_keyBeep = 0;                  // v1.3.1: click on actions: 0 off, 1 keys and touch, 2 + knob
+static byte x_encAcc = 1;                   // encoder: acceleration on fast turns
+extern byte encStepTrans;
+extern bool rotaryaccelerate;
+#define UIFONT_COUNT 8
+static byte x_clockIdle = 5;                // big clock after N minutes without input, 0 = off
+static byte x_clockSec = 1;                 // seconds bar on the big clock
+static bool x_screenOffByHand = false;      // screen switched off by a key / the quick menu, not by the screensaver
+static byte x_custom[8];                    // own theme: palette index per colour role
+static bool x_customLoaded = false;
+
+// quick menu (long touch) state, used by several sections
+static bool qmActive = false;
+static bool qmFromSpectrum = false;
+static void qmClose(bool redraw);
+static void qmOpen();
+
+// big clock, key lock, mute
+static bool bigClockActive = false;
+static void bigClockOpen();
+static void bigClockClose(bool redraw);
+static bool monActive = false;               // build 21: signal monitor
+static void monOpen();
+static void monClose(bool redraw);
+static void monDrawAll();
+static void monStep();
+// 1.5.5: service screens (free FM frequency, display/touch test, diagnostics)
+static void serviceOpen(byte kind);
+static void serviceClose(bool redraw, bool tune = false);
+static void serviceAction();
+static void serviceStep();
+static void serviceTouch(uint16_t x, uint16_t y);
+static bool serviceActive = false;
+static byte serviceKind = 0;
+static unsigned int svScanFreq = 0, svBestFreq = 0;
+static int16_t svBestLevel = 32767, svCurrentLevel = 0;
+static bool svScanning = false, svAudioMuted = false, svWasMuted = false;
+static byte svTestPage = 0;
+static unsigned long svInfoTick = 0;
+static bool memCellEmpty(byte i);
+static void quickStoreStation();
+static byte memCount();                      // build 22: memory tools
+static byte memGaps();
+static void memRun(bool sort);
+static int memPickCell();
+static bool memNameEdit(byte pos);
+static String stationDisplayName();          // v1.4: cell names
+// v1.4: endMenu() without clearing the RDS (the station did not change)
+static bool x_keepRDS = false;
+bool extrasEndMenuKeepsRDS() {
+  bool k = x_keepRDS;
+  x_keepRDS = false;
+  return k;
+}
+static void endMenuKeepRDS() {
+  x_keepRDS = true;
+  endMenu();
+}
+static String cellNameRaw(const char *p);
+static bool alarmTimeEdit();                 // v1.4: time editors
+static bool clockSetEdit();
+static String localTimeText();
+static bool x_keyLocked = false;
+static bool x_userMute = false;
+
+// first setup wizard
+#define X_WIZARD_DONE 0x5A
+static int x_pinMode = -1, x_pinBand = -1, x_pinBW = -1, x_pinRot = -1;
+static void firstSetup(bool afterReset);
+static void confirmReset();
+void DefaultSettings();
+
+// actions a key can be given (values 0..9 are stored by v1.2, keep their order)
+enum { KA_TUNEMODE = 0, KA_MENU, KA_SPECTRUM, KA_SLEEP30, KA_NIGHT, KA_STEREO, KA_SCREENOFF, KA_STANDBY, KA_RDS, KA_NONE,
+       KA_QUICK, KA_MUTE, KA_PREV, KA_LOCK, KA_SOUND, KA_THEME, KA_CLOCK, KA_BW, KA_BAND, KA_BRIGHT, KA_RECENT, KA_MONITOR, KA_DXHUNT, KA_STORE, KA_COUNT
+     };
+#define KA_DEFAULT 0xFE                     // long press of BW / BAND / encoder: original function
+
+// sleep timer
+static const byte sleepOptions[] = {0, 15, 30, 45, 60, 90, 120};
+static byte sleepSel = 0;                 // value being edited in the popup
+static byte sleepActiveMin = 0;           // value the running timer was started with
+static bool sleepEdited = false;          // value changed in the open popup
+static unsigned long sleepEnd = 0;        // 0 = not running
+static int8_t sleepLastVol = 127;
+
+// alarm
+static long lastAlarmMinute = -1;
+static bool alarmRamp = false;
+static unsigned long alarmRampStart = 0;
+static int8_t alarmLastVol = 127;
+static bool alarmSession = false;
+static unsigned long alarmSessionStart = 0;
+static unsigned long alarmTotSnap = 0;
+static unsigned long noticeUntil = 0;       // short message on the frequency area
+
+// periodic work
+static unsigned long x_tick500 = 0;
+static unsigned long x_tickNight = 0;
+static bool bellDirty = true;
+static bool bellShown = false;
+
+// survives deep sleep
+#define X_MAGIC 0x52553636UL              // "RU66"
+RTC_DATA_ATTR static uint32_t x_magic = 0;
+RTC_DATA_ATTR static uint32_t x_alarmTarget = 0;   // UTC epoch of the alarm
+RTC_DATA_ATTR static bool x_timeKnown = false;      // clock was valid when going to sleep
+static bool x_alarmBoot = false;
+static uint32_t x_bootTarget = 0;
+
+// ---------------------------------------------------------------------------
+//  Small helpers
+// ---------------------------------------------------------------------------
+static inline bool RU() {
+  return language == LANGUAGE_RUS;
+}
+#define TR(ru, en) (RU() ? (ru) : (en))
+
+static const char* txtOff() {
+  return TR("Выкл.", "Off");
+}
+static const char* txtOn() {
+  return TR("Вкл.", "On");
+}
+
+static String two(int v) {
+  return (v < 10 ? "0" : "") + String(v);
+}
+
+// 1.5.1: may the RDS time (CT) / NTP over Wi-Fi set the clock ("Подводить часы")
+bool extrasCtAllowed() {
+  return x_clockSync == 0;
+}
+
+bool extrasNtpAllowed() {
+  return x_clockSync <= 1;
+}
+
+static bool clockValid() {
+  return (rtcset || NTPupdated || (radio.rds.hasCT && extrasCtAllowed())) && rtc.getYear() >= 2024;
+}
+
+// Offset (seconds) between UTC and the local time shown on screen.
+// Mirrors the rules used by showCT() in rds.cpp.
+static long localOffset(time_t utc) {
+  if (radio.rds.hasCT && extrasCtAllowed() && !NTPupdated) return radio.rds.offset;
+  long off = (long)NTPoffset * 3600L;
+  if (autoDST && isDST(utc + off)) off += 3600;
+  return off;
+}
+
+static bool dayMatches(int wday) {       // wday: 0 = Sunday
+  switch (x_alarmDays) {
+    case 1: return wday >= 1 && wday <= 5;  // Mon-Fri
+    case 2: return wday == 0 || wday == 6;  // Sat-Sun
+    default: return true;
+  }
+}
+
+// UTC epoch of the next alarm strictly later than now + 30 s
+static uint32_t nextAlarmUTC(time_t nowUTC, long off) {
+  long long nowL = (long long)nowUTC + off;
+  long long midnight = nowL - (((nowL % 86400) + 86400) % 86400);
+  for (int d = 0; d < 9; d++) {
+    long long cand = midnight + (long long)d * 86400 + x_alarmHour * 3600L + x_alarmMin * 60L;
+    if (cand <= nowL + 30) continue;
+    int wday = (int)((((cand / 86400) + 4) % 7 + 7) % 7);   // 1970-01-01 was Thursday
+    if (!dayMatches(wday)) continue;
+    return (uint32_t)(cand - off);
+  }
+  return 0;
+}
+
+static unsigned int bandFrequency(byte b) {
+  if (b == band && b > BAND_GAP) return frequency_AM;   // live value of the current AM band
+  switch (b) {
+    case BAND_FM: return frequency;
+    case BAND_OIRT: return frequency_OIRT;
+    case BAND_LW: return frequency_LW;
+    case BAND_MW: return frequency_MW;
+    case BAND_SW: return frequency_SW;
+  }
+  return 0;
+}
+
+static String freqText(byte b, unsigned int f, bool withUnit) {
+  String s;
+  if (b == BAND_FM || b == BAND_OIRT) {
+    s = String(f / 100) + "." + two(f % 100);
+    if (withUnit) s += TR(" МГц", " MHz");
+  } else {
+    s = String(f);
+    if (withUnit) s += TR(" кГц", " kHz");
+  }
+  return s;
+}
+
+static String stationText(byte b, unsigned int f) {
+  const char* name;
+  switch (b) {
+    case BAND_FM: name = "FM"; break;
+    case BAND_OIRT: name = TR("УКВ", "OIRT"); break;
+    case BAND_LW: name = TR("ДВ", "LW"); break;
+    case BAND_MW: name = TR("СВ", "MW"); break;
+    case BAND_SW: name = TR("КВ", "SW"); break;
+    default: return TR("Текущая", "Current");
+  }
+  return String(name) + " " + freqText(b, f, false);
+}
+
+static bool frequencyValidForBand(byte b, unsigned int f) {
+  switch (b) {
+    case BAND_FM: return f >= LowEdgeSet * 10 && f <= HighEdgeSet * 10;
+    case BAND_OIRT: return f >= LowEdgeOIRTSet && f <= HighEdgeOIRTSet;
+    case BAND_LW: return f >= LWLowEdgeSet && f <= LWHighEdgeSet;
+    case BAND_MW: return f >= MWLowEdgeSet && f <= MWHighEdgeSet;
+    case BAND_SW: return f >= SWLowEdgeSet && f <= SWHighEdgeSet;
+  }
+  return false;
+}
+
+static bool alarmStationValid() {
+  return frequencyValidForBand(x_alarmBand, x_alarmFreq);
+}
+
+static int backlightFull() {
+  return map(ContrastSet, 0, 100, 15, 255);
+}
+
+// ---------------------------------------------------------------------------
+//  Backlight
+// ---------------------------------------------------------------------------
+void setBacklightPWM(int pwm) {
+  if (nightActive && pwm > 0) {
+    int p = pwm * x_nightLevel / 100;
+    if (p < 6) p = 6;
+    pwm = p;
+  }
+  analogWrite(X_BACKLIGHT_PIN, pwm);
+}
+
+// ---------------------------------------------------------------------------
+//  Night mode
+// ---------------------------------------------------------------------------
+// warm yellow / amber on black: no blue light, easy on the eyes at night
+#define NR_FULL   0xFE40   // 255,200,0
+#define NR_HIGH   0xE540   // 225,170,0
+#define NR_MID    0xA3C0   // 165,122,0
+#define NR_LOW    0x6A60   // 105,78,0
+#define NR_DIM    0x3960   // 62,46,0
+#define NR_FAINT  0x18A0   // 30,22,0
+#define NR_AMBER  0xFBC0   // 255,120,0 (orange accent for strong signals)
+
+static void uiComputeColors();
+
+void extrasApplyNightPalette() {
+  if (!nightActive) {
+    uiComputeColors();
+    return;
+  }
+  PrimaryColor = NR_FULL;            PrimaryColorSmooth = NR_FAINT;
+  SecondaryColor = NR_MID;           SecondaryColorSmooth = NR_FAINT;
+  FrameColor = NR_DIM;
+  GreyoutColor = NR_FAINT;
+  BackgroundColor = 0x0000;
+  ActiveColor = NR_HIGH;             ActiveColorSmooth = NR_FAINT;
+  FreqColor = NR_FULL;               FreqColorSmooth = NR_FAINT;
+  SignificantColor = NR_AMBER;       SignificantColorSmooth = NR_FAINT;
+  InsignificantColor = NR_MID;       InsignificantColorSmooth = NR_FAINT;
+  StereoColor = NR_FULL;             StereoColorSmooth = NR_FAINT;
+  RDSColor = NR_HIGH;                RDSColorSmooth = NR_FAINT;
+  RDSDropoutColor = NR_LOW;          RDSDropoutColorSmooth = NR_FAINT;
+  BarSignificantColor = NR_AMBER;    BarInsignificantColor = NR_MID;
+  ModBarSignificantColor = NR_AMBER; ModBarInsignificantColor = NR_MID;
+  BWAutoColor = NR_LOW;              BWAutoColorSmooth = NR_FAINT;
+  BatteryValueColor = NR_MID;        BatteryValueColorSmooth = 0x0000;
+  WifiColorLow = NR_LOW;             WifiColorHigh = NR_FULL;
+  uiComputeColors();
+}
+
+static bool nightWanted() {
+  if (x_nightMode == 1) return true;
+  if (x_nightMode == 2 && clockValid()) {
+    time_t utc = rtc.getEpoch();
+    time_t lt = utc + localOffset(utc);
+    struct tm tmv;
+    localtime_r(&lt, &tmv);
+    return tmv.tm_hour >= 22 || tmv.tm_hour < 7;
+  }
+  return false;
+}
+
+static void bigClockDraw(bool full);
+
+static void redrawCurrentScreen() {
+  if (spectrumActive) return;           // spectrum redraws itself
+  if (bigClockActive) {
+    bigClockDraw(true);
+  } else if (monActive) {
+    monDrawAll();
+  } else if (menu) {
+    BuildMenu();
+  } else if (screenmute) {
+    return;
+  } else if (advancedRDS) {
+    BuildAdvancedRDS();
+  } else if (afscreen) {
+    BuildAFScreen();
+  } else if (rdsstatscreen) {
+    BuildRDSStatScreen();
+  } else if (!BWtune && !freqkeypadtune && !freqBandPicker) {
+    leave = true;
+    BuildDisplay();
+    SelectBand();
+  }
+}
+
+// redraw == false: only palette + backlight (the caller redraws)
+static void nightEvaluate(bool force, bool redraw) {
+  bool want = nightWanted();
+  if (want == nightActive && !force) return;
+  // automatic switching waits until the user is back on a radio screen
+  if (!force && ((menu && !bigClockActive && !monActive) || spectrumActive || BWtune || freqkeypadtune || freqBandPicker || scandxmode)) return;
+  nightActive = want;
+  doTheme();
+  if (!screenmute && !screensavertriggered) setBacklightPWM(backlightFull());
+  bellDirty = true;
+  if (redraw) redrawCurrentScreen();
+}
+
+// ---------------------------------------------------------------------------
+//  Colour helpers
+// ---------------------------------------------------------------------------
+static uint16_t c565(uint8_t r, uint8_t g, uint8_t b) {
+  return ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+}
+
+static uint8_t luma565(uint16_t c) {
+  uint32_t r = ((c >> 11) & 31) * 255 / 31;
+  uint32_t g = ((c >> 5) & 63) * 255 / 63;
+  uint32_t b = (c & 31) * 255 / 31;
+  return (uint8_t)((r * 77 + g * 150 + b * 29) >> 8);
+}
+
+// t = 0 gives a, t = 255 gives b
+static uint16_t mix565(uint16_t a, uint16_t b, uint8_t t) {
+  int ar = (a >> 11) & 31, ag = (a >> 5) & 63, ab = a & 31;
+  int br = (b >> 11) & 31, bg = (b >> 5) & 63, bb = b & 31;
+  int r = ar + (br - ar) * t / 255;
+  int g = ag + (bg - ag) * t / 255;
+  int bl = ab + (bb - ab) * t / 255;
+  return (uint16_t)((r << 11) | (g << 5) | bl);
+}
+
+// ---------------------------------------------------------------------------
+//  Menu graphics in the colours of the current theme
+//  (the original firmware pushes fixed blue / white bitmaps)
+// ---------------------------------------------------------------------------
+static uint16_t ui_pTop, ui_pMid, ui_pBot, ui_hTop, ui_hMid, ui_hBot, ui_border;   // settings page
+static uint16_t ui_qTop, ui_qMid, ui_qBot, ui_qBorder;                             // value popup
+static uint16_t ui_sTop, ui_sMid, ui_sBot, ui_sBorder;                             // selected line
+static uint16_t ui_bTop, ui_bMid, ui_bBot, ui_bBorder;                             // touch button
+
+static int lumaDiff(uint16_t a, uint16_t b) {
+  return abs((int)luma565(a) - (int)luma565(b));
+}
+
+// v1.4: how far a panel may be tinted towards colour c (k of 255) so that the
+// text colours on it stay readable - with the own theme a light frame or
+// first colour could make panels as bright as the text on them
+static byte fitTint(uint16_t bg, uint16_t c, byte k) {
+  while (k > 24 && (lumaDiff(ActiveColor, mix565(bg, c, k)) < 80 || lumaDiff(PrimaryColor, mix565(bg, c, k)) < 60)) k -= 8;
+  return k;
+}
+
+static void uiComputeColors() {
+  uint16_t bg = BackgroundColor, fr = FrameColor, pr = PrimaryColor, ac = ActiveColor;
+  byte h = fitTint(bg, fr, 120), p = fitTint(bg, fr, 75), q = fitTint(bg, fr, 105), t = fitTint(bg, pr, 120), b = fitTint(bg, fr, 160);
+  ui_hTop = mix565(bg, fr, h);    ui_hMid = mix565(bg, fr, h * 3 / 8);  ui_hBot = mix565(bg, fr, h * 5 / 8);
+  ui_pTop = mix565(bg, fr, p);    ui_pMid = mix565(bg, fr, p / 9);      ui_pBot = mix565(bg, fr, p * 7 / 15);
+  ui_border = mix565(fr, ac, 60);
+  ui_qTop = mix565(bg, fr, q);    ui_qMid = mix565(bg, fr, q * 5 / 21); ui_qBot = mix565(bg, fr, q * 4 / 7);
+  ui_qBorder = mix565(fr, pr, 150);
+  ui_sTop = mix565(bg, pr, t);    ui_sMid = mix565(bg, pr, t / 2);      ui_sBot = mix565(bg, pr, t * 3 / 4);
+  ui_sBorder = pr;
+  ui_bTop = mix565(bg, fr, b);    ui_bMid = mix565(bg, fr, b * 17 / 32); ui_bBot = mix565(bg, fr, b * 3 / 4);
+  ui_bBorder = mix565(fr, ac, 80);
+}
+
+// rounded panel with a vertical gradient: top -> mid (first 55 %) -> bottom.
+// ry0 / ry1 limit the drawing to a band of rows (partial redraw, no corners)
+static void uiPanelRows(TFT_eSPI &g, int x, int y, int w, int h, uint16_t top, uint16_t mid, uint16_t bot, int ry0, int ry1) {
+  static const uint8_t inset[4] = {2, 1, 0, 0};
+  int split = h * 11 / 20;
+  if (split < 1) split = 1;
+  int rest = h - split - 1;
+  if (rest < 1) rest = 1;
+  int y0 = max(max(y, 0), ry0), y1 = min(min(y + h, (int)g.height()), ry1);
+  for (int yy = y0; yy < y1; yy++) {
+    int d = yy - y;
+    uint16_t c = (d < split) ? mix565(top, mid, (uint8_t)(d * 255 / split))
+                 : mix565(mid, bot, (uint8_t)(min(d - split, rest) * 255 / rest));
+    int e = min(d, h - 1 - d);
+    int in = (e < 4) ? inset[e] : 0;
+    g.drawFastHLine(x + in, yy, w - 2 * in, c);
+  }
+}
+
+static void uiPanel(TFT_eSPI &g, int x, int y, int w, int h, uint16_t top, uint16_t mid, uint16_t bot, uint16_t border, byte thick) {
+  uiPanelRows(g, x, y, w, h, top, mid, bot, -32768, 32767);
+  g.drawRoundRect(x, y, w, h, 4, border);
+  if (thick > 1) g.drawRoundRect(x + 1, y + 1, w - 2, h - 2, 3, border);
+}
+
+void uiMenuBg(TFT_eSPI &g, int ox, int oy) {
+  g.fillRect(ox, oy, 320, 240, BackgroundColor);
+  uiPanel(g, ox + 3, oy + 2, 314, 24, ui_hTop, ui_hMid, ui_hBot, ui_border, 1);
+  uiPanel(g, ox + 3, oy + 28, 314, 210, ui_pTop, ui_pMid, ui_pBot, ui_border, 1);
+}
+
+void uiPopupBg(TFT_eSPI &g, int ox, int oy) {
+  uiPanel(g, ox, oy, 292, 170, ui_qTop, ui_qMid, ui_qBot, ui_qBorder, 2);
+}
+
+void uiSelector(TFT_eSPI &g, int x, int y) {
+  uiPanel(g, x, y, 304, 19, ui_sTop, ui_sMid, ui_sBot, ui_sBorder, 1);
+}
+
+void uiButton(TFT_eSPI &g, int x, int y, int w, int h) {
+  g.fillRect(x, y, w, h, ui_pMid);
+  uiPanel(g, x, y, w, h, ui_bTop, ui_bMid, ui_bBot, ui_bBorder, 1);
+}
+
+// v1.4: the popup of Menu - Display - frequency font shows the title small
+// and a sample frequency in the chosen font above the name
+const uint8_t* freqFontData();
+void extrasFreqFontPreview() {
+  uiPanelRows(tft, 13, 30, 292, 170, ui_qTop, ui_qMid, ui_qBot, 34, 116);
+  tft.fillRect(13, 34, 2, 82, ui_qBorder);   // the popup border (2 px) on these rows
+  tft.fillRect(303, 34, 2, 82, ui_qBorder);
+  tftPrint(ACENTER, TR("Шрифт частоты", "Frequency font"), 159, 38, ActiveColor, ActiveColorSmooth, 16);
+  tft.loadFont(freqFontData());
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(FreqColor, ui_qMid, false);
+  tft.drawString("101.70", 159, 56);
+  tft.unloadFont();
+}
+
+int uiOnFrameColor() {
+  if (nightActive) return ActiveColor;
+  if (luma565(FrameColor) > 140) return 0x0000;
+  return luma565(ActiveColor) > 110 ? ActiveColor : 0xFFFF;
+}
+
+// ---------------------------------------------------------------------------
+//  v1.4: squelch. The original "manual" squelch reads a potentiometer on
+//  GPIO35 (PE5PVB board). The DP-666 has none: the pin floats, and the manual
+//  squelch (the default) muted the audio at random - the speaker icon lit up
+//  now and then. On the DP-666 the manual squelch is a level chosen in the
+//  menu (Off, Auto, 5...50 dBuV), off by default. Both: 1 dB hysteresis.
+// ---------------------------------------------------------------------------
+static const byte sqLevels[] = {5, 10, 15, 20, 25, 30, 40, 50};
+static const byte sqModeCount = 104; // Off, On, Auto, fixed -10…89 dBuV and fixed ST
+
+String extrasSquelchText() {
+  if (autosquelch) return textUI(86);
+  if (!usesquelch) return textUI(30);
+#ifndef DEEPELEC_DP_66X
+  if (fixedsquelch) {
+    if (squelchlevel == 100) return String(textUI(357)) + " ST";
+    int value = SquelchLevelValue();
+    int shown;
+    if (unit == 1) shown = ((value * 100) + 10875) / 1000;
+    else if (unit == 2) shown = round((float(value) / 10.0 - 10.0 * log10(75) - 90.0) * 10.0) / 10;
+    else shown = value / 10;
+    return String(textUI(357)) + " " + String(shown) + " " + unitString[unit];
+  }
+  return textUI(31);
+#else
+  return String(x_sqLevel) + TR(" дБмкВ", " dBuV");
+#endif
+}
+
+void extrasSquelchStep(bool up) {
+#ifdef DEEPELEC_DP_66X
+  fixedsquelch = false;                     // DP-666 uses its calibrated wheel level instead
+  const int n = 2 + sizeof(sqLevels);
+  int pos = autosquelch ? 1 : 0;
+  if (usesquelch && !autosquelch) {
+    pos = 2;
+    for (byte k = 0; k < sizeof(sqLevels); k++) if (sqLevels[k] <= x_sqLevel) pos = 2 + k;
+  }
+  pos = (pos + (up ? 1 : n - 1)) % n;
+  usesquelch = pos >= 2;
+  autosquelch = pos == 1;
+  if (pos >= 2) {
+    x_sqLevel = sqLevels[pos - 2];
+    EEPROM.writeByte(EE_BYTE_X_SQLEVEL, x_sqLevel);
+  }
+#else
+  SetSquelchMode((SquelchMode() + (up ? 1 : sqModeCount - 1)) % sqModeCount);
+#endif
+  if (!usesquelch && !autosquelch) {
+    radio.setUnMute();
+    SQ = false;
+  }
+  EEPROM.writeByte(EE_BYTE_USESQUELCH, usesquelch);
+  EEPROM.writeByte(EE_BYTE_AUTOSQUELCH, autosquelch);
+  EEPROM.writeByte(EE_BYTE_FIXEDSQUELCH, fixedsquelch);
+  EEPROM.writeByte(EE_BYTE_SQUELCHLEVEL, squelchlevel);
+  EEPROM.commit();
+}
+
+// level of the manual squelch in 0.1 dBuV (like SStatus)
+int extrasManualSquelch() {
+#ifdef DEEPELEC_DP_66X
+  return x_sqLevel * 10;
+#else
+  static int avg = -10000;                   // the potentiometer, smoothed
+  int v = map(analogRead(35), 0, 4095, -100, 920);
+  avg = (avg < -1000) ? v : (avg * 7 + v) / 8;
+  return avg;
+#endif
+}
+
+// ---------------------------------------------------------------------------
+//  Own theme (theme 14 "Своя"): 8 colours picked from a palette
+// ---------------------------------------------------------------------------
+struct XColor {
+  const char* ru;
+  const char* en;
+  uint8_t r, g, b;
+};
+
+static const XColor xPalette[] = {
+  {"Чёрный", "Black", 0, 0, 0},
+  {"Тёмно-синий", "Navy", 0, 12, 40},
+  {"Тёмно-зелёный", "Dark green", 0, 30, 14},
+  {"Тёмно-красный", "Dark red", 42, 0, 8},
+  {"Тёмно-лиловый", "Dark purple", 30, 6, 48},
+  {"Тёмно-серый", "Dark grey", 40, 42, 48},
+  {"Серый", "Grey", 110, 115, 125},
+  {"Светло-серый", "Light grey", 200, 204, 212},
+  {"Белый", "White", 255, 255, 255},
+  {"Кремовый", "Cream", 250, 240, 215},
+  {"Красный", "Red", 255, 50, 50},
+  {"Оранжевый", "Orange", 255, 140, 20},
+  {"Янтарный", "Amber", 255, 190, 40},
+  {"Жёлтый", "Yellow", 255, 240, 60},
+  {"Лайм", "Lime", 170, 255, 60},
+  {"Зелёный", "Green", 40, 220, 80},
+  {"Изумрудный", "Emerald", 0, 200, 140},
+  {"Бирюзовый", "Turquoise", 0, 220, 210},
+  {"Голубой", "Sky blue", 90, 190, 255},
+  {"Синий", "Blue", 40, 90, 255},
+  {"Фиолетовый", "Violet", 150, 90, 255},
+  {"Пурпурный", "Magenta", 230, 60, 230},
+  {"Розовый", "Pink", 255, 110, 170},
+  {"Коралловый", "Coral", 255, 120, 90},
+  {"Песочный", "Sand", 230, 200, 140},
+  {"Коричневый", "Brown", 120, 70, 30},
+  {"Бордовый", "Maroon", 110, 15, 35},
+  {"Тёмно-бирюзовый", "Teal", 0, 80, 90},
+};
+#define X_PAL_N ((byte)(sizeof(xPalette) / sizeof(xPalette[0])))
+
+enum { CR_BG = 0, CR_FREQ, CR_PRI, CR_SEC, CR_TEXT, CR_FRAME, CR_RDS, CR_SCALE, CR_COUNT };
+//                                       bg freq pri sec text frame rds scale
+static const byte xCustomDefaults[CR_COUNT] = {4, 12, 22, 18, 8, 26, 12, 16};
+#define THEME_CUSTOM 14
+#define THEME_COUNT ((byte)(sizeof(Theme) / sizeof(Theme[0])))
+
+static void customLoad() {
+  for (byte k = 0; k < CR_COUNT; k++) {
+    x_custom[k] = EEPROM.readByte(EE_BYTE_X_CUSTOM0 + k);
+    if (x_custom[k] >= X_PAL_N) x_custom[k] = xCustomDefaults[k];
+  }
+  x_customLoaded = true;
+}
+
+static void customSave() {
+  for (byte k = 0; k < CR_COUNT; k++) EEPROM.writeByte(EE_BYTE_X_CUSTOM0 + k, x_custom[k]);
+  EEPROM.commit();
+}
+
+static uint16_t palColor(byte idx) {
+  const XColor &c = xPalette[idx % X_PAL_N];
+  return c565(c.r, c.g, c.b);
+}
+
+static const char* palName(byte idx) {
+  const XColor &c = xPalette[idx % X_PAL_N];
+  return TR(c.ru, c.en);
+}
+
+// v1.4: a colour too close to the background (it "merged" with it, wish of
+// a tester) is moved away from it - lighter on a dark background, darker
+// on a light one - until it stands out by at least `need`
+static uint16_t standOut(uint16_t c, uint16_t bg, int need) {
+  if (lumaDiff(c, bg) >= need) return c;
+  uint16_t to = luma565(bg) > 140 ? 0x0000 : 0xFFFF;
+  for (int t = 16; t < 256; t += 16) {
+    uint16_t m = mix565(c, to, (uint8_t)t);
+    if (lumaDiff(m, bg) >= need) return m;
+  }
+  return to;
+}
+
+void extrasCustomTheme() {
+  if (!x_customLoaded) customLoad();
+  uint16_t bg = palColor(x_custom[CR_BG]);
+  uint16_t fq = standOut(palColor(x_custom[CR_FREQ]), bg, 100);
+  uint16_t pr = standOut(palColor(x_custom[CR_PRI]), bg, 90);
+  uint16_t se = standOut(palColor(x_custom[CR_SEC]), bg, 90);
+  uint16_t ac = standOut(palColor(x_custom[CR_TEXT]), bg, 120);
+  uint16_t fr = standOut(palColor(x_custom[CR_FRAME]), bg, 36);
+  uint16_t rd = standOut(palColor(x_custom[CR_RDS]), bg, 90);
+  uint16_t sc = standOut(palColor(x_custom[CR_SCALE]), bg, 70);
+  bool light = luma565(bg) > 140;
+  // "smooth" colours are the anti-aliasing partners of the text colours
+#define SM(c) (light ? bg : mix565(bg, (c), 33))
+  uint16_t sig = light ? c565(210, 30, 30) : c565(255, 60, 60);
+  uint16_t drop = mix565(bg, rd, 115);
+  if (lumaDiff(drop, bg) < 45) drop = mix565(bg, rd, 160);
+  PrimaryColor = pr;            PrimaryColorSmooth = SM(pr);
+  SecondaryColor = se;          SecondaryColorSmooth = SM(se);
+  FrameColor = fr;
+  GreyoutColor = mix565(bg, ac, light ? 90 : 61);
+  if (lumaDiff(GreyoutColor, bg) < 48) GreyoutColor = mix565(bg, ac, light ? 120 : 90);
+  BackgroundColor = bg;
+  ActiveColor = ac;             ActiveColorSmooth = SM(ac);
+  FreqColor = fq;               FreqColorSmooth = SM(fq);
+  SignificantColor = sig;       SignificantColorSmooth = SM(sig);
+  InsignificantColor = sc;      InsignificantColorSmooth = SM(sc);
+  StereoColor = pr;             StereoColorSmooth = SM(pr);
+  RDSColor = rd;                RDSColorSmooth = SM(rd);
+  RDSDropoutColor = drop;       RDSDropoutColorSmooth = SM(drop);
+  BarSignificantColor = sig;    BarInsignificantColor = sc;
+  ModBarSignificantColor = sig; ModBarInsignificantColor = sc;
+  BWAutoColor = se;             BWAutoColorSmooth = SM(se);
+  // battery voltage: the second colour, unless it is hard to see on this background
+  // (it simply vanished with a dark second colour on a dark background)
+  uint16_t bat = se;
+  if (abs((int)luma565(se) - (int)luma565(bg)) < 80) bat = ac;
+  if (abs((int)luma565(bat) - (int)luma565(bg)) < 80) bat = light ? 0x0000 : 0xFFFF;
+  BatteryValueColor = bat;      BatteryValueColorSmooth = bg;
+  WifiColorLow = pr;            WifiColorHigh = se;
+#undef SM
+}
+
+// ---------------------------------------------------------------------------
+//  Sound profiles (FM). The TEF6686 has no bass / treble control, so the
+//  profiles work with what the tuner offers: de-emphasis (treble), the
+//  signal dependent high cut (hiss) and stereo / mono.
+// ---------------------------------------------------------------------------
+#define SOUND_COUNT 6
+
+static const char* soundName(byte s) {
+  switch (s) {
+    case 1: return TR("Поп", "Pop");
+    case 2: return TR("Рок", "Rock");
+    case 3: return TR("Джаз", "Jazz");
+    case 4: return TR("Классика", "Classic");
+    case 5: return TR("Речь", "Speech");
+    default: return TR("Обычный", "Normal");
+  }
+}
+
+static const char* soundHint(byte s) {
+  switch (s) {
+    case 1: return TR("чисто, все верха, без срезания", "clean, full treble");
+    case 2: return TR("ярче всех, звонкие верха", "brightest, crisp treble");
+    case 3: return TR("мягко и тепло, меньше верхов", "soft and warm");
+    case 4: return TR("естественно, меньше шипения", "natural, less hiss");
+    case 5: return TR("моно, мягко, без шипения", "mono, soft, no hiss");
+    default: return TR("ваши настройки из меню Звук", "your own audio settings");
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  Equalizer (build 20), FM. The TEF6686 has no tone control in its audio
+//  part, so the two bands use the fixed filters of the FM demodulator:
+//  "low" = the fixed low cut (FM cmd 58, 60...200 Hz) - bass can only be
+//  taken away; "high" = the fixed high cut (FM cmd 56, 12...4 kHz) and, for
+//  +1, no de-emphasis (brighter, more hiss). Applied on top of the profile.
+// ---------------------------------------------------------------------------
+static const uint16_t eqLowHz[] = {0, 60, 100, 150, 200};
+static const uint16_t eqHighHz[] = {4000, 6000, 9000, 12000};   // treble -4 .. -1
+
+static int8_t eqTreble() {
+  return (int8_t)x_eqTreble - 4;
+}
+
+static void eqApply() {
+  byte b = x_eqBass % 5;
+  devTEF_Set_Cmd(TEF_FM, 58, 7, b ? 1 : 0, b ? eqLowHz[b] : 20);
+  int8_t t = eqTreble();
+  devTEF_Set_Cmd(TEF_FM, 56, 7, t < 0 ? 1 : 0, t < 0 ? eqHighHz[t + 4] : 10000);
+  if (t > 0) radio.setDeemphasis(DEEMPHASIS_NONE);
+}
+
+static String eqBassText(byte b) {
+  if (b == 0) return TR("0 (без среза)", "0 (flat)");
+  return String("-") + String(b) + TR(" (срез ", " (cut ") + String(eqLowHz[b]) + TR(" Гц)", " Hz)");
+}
+
+static String eqTrebleText(int8_t t) {
+  if (t > 0) return TR("+1 (без де-эмфазиса)", "+1 (no de-emphasis)");
+  if (t == 0) return TR("0 (как есть)", "0 (flat)");
+  return String(t) + TR(" (срез ", " (cut ") + String(eqHighHz[t + 4] / 1000) + TR(" кГц)", " kHz)");
+}
+
+static String eqSummary() {
+  int8_t t = eqTreble();
+  if (x_eqBass == 0 && t == 0) return TR("выкл.", "off");
+  String s = TR("низ ", "low ");
+  s += x_eqBass ? String("-") + String(x_eqBass) : String("0");
+  s += TR(", верх ", ", high ");
+  s += (t > 0 ? "+" : "") + String(t);
+  return s;
+}
+
+static void soundApply() {
+  byte de = fmdeemphasis, hcLev = HighCutLevel, hcOff = HighCutOffset, st = StereoLevel;
+  bool mono = !StereoToggle;
+  switch (x_sound) {
+    case 1: de = DEEMPHASIS_50;   hcOff = 0;                break;   // Pop
+    case 2: de = DEEMPHASIS_NONE; hcOff = 30; hcLev = 70;   break;   // Rock
+    case 3: de = DEEMPHASIS_75;   hcOff = 40; hcLev = 50;   break;   // Jazz
+    case 4: de = DEEMPHASIS_50;   hcOff = 45; hcLev = 60;   break;   // Classic
+    case 5: de = DEEMPHASIS_75;   hcOff = 60; hcLev = 30; st = 60; mono = true; break;   // Speech
+  }
+  radio.setDeemphasis(de);
+  radio.setHighCutLevel(hcLev);
+  radio.setHighCutOffset(hcOff);
+  radio.setStereoLevel(st);
+  radio.setMono(mono);
+  eqApply();                                 // build 20: equalizer on top of the profile
+}
+
+// ---------------------------------------------------------------------------
+//  EEPROM
+// ---------------------------------------------------------------------------
+#define X_BLOCKVER 0x13
+
+// encoder: a step after more than 3 transitions (a full detent 

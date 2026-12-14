@@ -1,0 +1,371 @@
+resets[pos].frequency), 312, 6, ActiveColor, ActiveColorSmooth, 16);
+  neDrawBoxes(nm, cur);
+  int selKey = neCharIdx(nm[cur]) - 1;          // -1: space (no key)
+  for (byte k = 0; k < NE_KEYS; k++) neDrawKey(k, k == selKey);
+  neDrawBottom();
+
+  bool save = false;
+  for (;;) {
+    uint16_t tx = 0, ty = 0;
+    int in = neInput(tx, ty);
+    if (in == 0) {
+      delay(5);
+      continue;
+    }
+    extrasClick(in == 1 || in == -1);
+    byte oldCur = cur;
+    char oldCh = nm[cur];
+    bool done = false;
+    if (in == 1 || in == -1) {
+      int n = sizeof(NE_CHARS) - 1;
+      nm[cur] = NE_CHARS[(neCharIdx(nm[cur]) + in + n) % n];
+    } else if (in == 10) {
+      if (cur < 7) cur++;
+    } else if (in == 11) {
+      if (cur > 0) cur--;
+    } else if (in == 12) {
+      save = true;
+      done = true;
+    } else if (in == 13) {
+      done = true;
+    } else if (in == 14) {                   // DX: delete
+      if (nm[cur] != ' ') nm[cur] = ' ';
+      else if (cur > 0) nm[--cur] = ' ';
+    } else if (in >= 30) {
+      nm[cur] = '0' + (in - 30);
+      if (cur < 7) cur++;
+    } else if (in == 20) {
+      if (ty < 28) {
+        done = true;                           // header: back without saving
+      } else if (ty >= NE_BOX_Y - 4 && ty < NE_BOX_Y + 44) {
+        int b = ((int)tx - NE_BOX_X + 2) / NE_BOX_P;
+        if (b >= 0 && b < 8) cur = b;
+      } else if (ty >= NE_KEY_Y - 2 && ty < NE_KEY_Y + 4 * NE_KEY_P) {
+        int row = ((int)ty - NE_KEY_Y + 2) / NE_KEY_P, col = ((int)tx - NE_KEY_X + 1) / NE_KEY_P;
+        if (row > 3) row = 3;
+        if (col < 0) col = 0;
+        if (col > 9) col = 9;
+        nm[cur] = NE_CHARS[row * 10 + col + 1];
+        if (cur < 7) cur++;
+      } else if (ty >= NE_BOT_Y - 4) {
+        if (tx < 87) {                         // space
+          nm[cur] = ' ';
+          if (cur < 7) cur++;
+        } else if (tx < 143) {                 // backspace
+          if (nm[cur] != ' ' ) nm[cur] = ' ';
+          else if (cur > 0) nm[--cur] = ' ';
+        } else if (tx < 229) {
+          done = true;                         // cancel
+        } else {
+          save = true;
+          done = true;
+        }
+      }
+    }
+    if (done) break;
+    if (cur != oldCur || nm[cur] != oldCh || nm[oldCur] != oldCh) neDrawBoxes(nm, cur);
+    int newKey = neCharIdx(nm[cur]) - 1;
+    if (newKey != selKey) {
+      if (selKey >= 0) neDrawKey(selKey, false);
+      if (newKey >= 0) neDrawKey(newKey, true);
+      selKey = newKey;
+    }
+  }
+
+  if (save) {
+    int len = 8;
+    while (len > 0 && nm[len - 1] == ' ') len--;
+    for (byte y = 0; y < 9; y++) {
+      presets[pos].RDSPS[y] = (y < len) ? nm[y] : '\0';
+      EEPROM.writeByte((pos * 9) + y + EE_PRESETS_RDSPS_START, presets[pos].RDSPS[y]);
+    }
+    EEPROM.commit();
+    memGen++;
+    if (tunemode == TUNE_MEM && pos == memorypos) radio.rds.stationName = extrasCellName(pos);
+  }
+  rotary = 0;
+  touch_detect = false;
+  firstTouchHandled = false;
+  return save;
+}
+
+// choose a stored cell: knob / tap on a row; MODE, BAND or a tap on the header = back
+static int memPickCell() {
+  wzWaitRelease();
+  byte idx[EE_PRESETS_CNT];
+  byte n = 0, sel = 0;
+  for (byte i = 0; i < EE_PRESETS_CNT; i++) {
+    if (memCellEmpty(i)) continue;
+    if (i == memorypos) sel = n;
+    idx[n++] = i;
+  }
+  uiMenuBg(tft, 0, 0);
+  tftPrint(ALEFT, TR("КАКУЮ ЯЧЕЙКУ НАЗВАТЬ", "CELL TO NAME"), 10, 6, PrimaryColor, PrimaryColorSmooth, 16);
+  tftPrint(ARIGHT, TR("MODE - назад", "MODE - back"), 312, 6, GreyoutColor, BackgroundColor, 16);
+  if (n == 0) {
+    tftPrint(ACENTER, TR("В памяти нет станций", "No stations in memory"), 160, 110, SignificantColor, SignificantColorSmooth, 16);
+    unsigned long t0 = millis();
+    while (millis() - t0 < 2500 && wzInput() == 0) delay(5);
+    return -1;
+  }
+  const byte rows = 8;
+  int top = -1;
+  for (;;) {
+    int newTop = (sel / rows) * rows;
+    if (newTop != top) {                       // page of 8 rows
+      top = newTop;
+      uiPanelRows(tft, 3, 28, 314, 210, ui_pTop, ui_pMid, ui_pBot, 30, 236);
+    }
+    for (byte r = 0; r < rows; r++) {
+      int k = top + r, y = 32 + r * 25;
+      uiPanelRows(tft, 3, 28, 314, 210, ui_pTop, ui_pMid, ui_pBot, y - 1, y + 22);
+      if (k >= n) continue;
+      byte i = idx[k];
+      if (k == sel) uiSelector(tft, 8, y);
+      tftPrint(ALEFT, String(i + 1), 14, y + 2, PrimaryColor, PrimaryColorSmooth, 16);
+      tftPrint(ALEFT, stationText(presets[i].band, presets[i].frequency), 48, y + 2, ActiveColor, ActiveColorSmooth, 16);
+      tftPrint(ARIGHT, cellNameRaw(presets[i].RDSPS), 306, y + 2, RDSColor, RDSColorSmooth, 16);
+    }
+    tft.drawFastVLine(3, 30, 206, ui_border);
+    tft.drawFastVLine(316, 30, 206, ui_border);
+    for (;;) {
+      if (rotary != 0) {
+        int r = rotary;
+        rotary = 0;
+        extrasClick(true);
+        sel = (r == -1) ? (sel + 1) % n : (sel + n - 1) % n;
+        break;
+      }
+      if (wzPressed(x_pinRot) || wzPressed(x_pinBW)) {
+        extrasClick(false);
+        return idx[sel];
+      }
+      if (wzPressed(x_pinMode) || wzPressed(x_pinBand)) return -1;
+      if (hardwaremodel == PORTABLE_TOUCH_ILI9341 && tft.getTouchRawZ() > 100) {
+        uint16_t x = 0, y = 0;
+        bool ok = extrasTouchSample(&x, &y);
+        unsigned long t0 = millis();
+        while (tft.getTouchRawZ() > 100 && millis() - t0 < 5000) delay(10);
+        delay(30);
+        if (!ok) continue;
+        extrasClick(false);
+        if (y < 28) return -1;
+        int r = ((int)y - 32) / 25;
+        if (r >= 0 && r < rows && top + r < n) return idx[top + r];
+      }
+      delay(5);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+//  v1.4: editors of a time (alarm) and of the clock (time and date, wish of
+//  a tester: no RDS CT, no Wi-Fi). Big fields; knob = value, press = next
+//  field, BW = previous, MODE / Enter = save, BAND = cancel; DP-666 digit
+//  keys type the value (DX deletes); touch: tap a field, -, +, Отмена, OK.
+//  The clock keeps UTC: the time typed in is local (time zone and summer
+//  time of the menu), like the clock on the screen.
+// ---------------------------------------------------------------------------
+#define TE_Y 40
+#define TE_DY 116
+static const int teX[5] = {58, 182, 34, 120, 206};     // field boxes: hours, minutes, day, month, year
+static const int teW[5] = {80, 80, 66, 66, 84};
+
+static byte daysInMonth(int m, int y) {
+  static const byte d[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  if (m < 1 || m > 12) return 31;            // month still being typed
+  if (m == 2 && ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0)) return 29;
+  return d[(m - 1) % 12];
+}
+
+static void teDrawField(byte f, int v, bool cur) {
+  bool date = f >= 2;
+  int y = date ? TE_DY : TE_Y, h = date ? 38 : 64;
+  uiButton(tft, teX[f], y, teW[f], h);
+  if (cur) {
+    tft.drawRoundRect(teX[f] - 1, y - 1, teW[f] + 2, h + 2, 5, PrimaryColor);
+    tft.drawRoundRect(teX[f] - 2, y - 2, teW[f] + 4, h + 4, 6, PrimaryColor);
+  }
+  String t = (f == 4) ? String(v) : two(v);
+  tftPrint(ACENTER, t, teX[f] + teW[f] / 2, y + (date ? 4 : 8), cur ? PrimaryColor : ActiveColor, ui_bMid, date ? 28 : 48);
+}
+
+static bool timeFieldsEdit(const char *title, byte n, int *v, const int *lo, const int *hi) {
+  wzWaitRelease();
+  bool touch = (hardwaremodel == PORTABLE_TOUCH_ILI9341);
+  uiMenuBg(tft, 0, 0);
+  tftPrint(ALEFT, title, 10, 6, PrimaryColor, PrimaryColorSmooth, 16);
+  tft.fillRoundRect(155, TE_Y + 18, 10, 10, 2, ActiveColor);     // ':'
+  tft.fillRoundRect(155, TE_Y + 38, 10, 10, 2, ActiveColor);
+  if (n > 2) {
+    tft.fillRect(106, TE_DY + 28, 6, 6, ActiveColor);             // '.'
+    tft.fillRect(192, TE_DY + 28, 6, 6, ActiveColor);
+  }
+  byte cur = 0;
+  for (byte f = 0; f < n; f++) teDrawField(f, v[f], f == cur);
+  int by = (n > 2) ? 162 : 120;
+  if (touch) {
+    uiButton(tft, 20, by, 90, 34);
+    tftPrint(ACENTER, "-", 65, by + 3, ActiveColor, ui_bMid, 28);
+    uiButton(tft, 210, by, 90, 34);
+    tftPrint(ACENTER, "+", 255, by + 3, ActiveColor, ui_bMid, 28);
+    uiButton(tft, 20, 204, 130, 30);
+    tftPrint(ACENTER, TR("Отмена", "Cancel"), 85, 210, ActiveColor, ui_bMid, 16);
+    uiButton(tft, 170, 204, 130, 30);
+    tftPrint(ACENTER, "OK", 235, 210, PrimaryColor, ui_bMid, 16);
+  } else {
+    tftPrint(ACENTER, TR("Ручка - значение, нажать - дальше, BW - назад", "Knob: value, press: next, BW: back"), 160, 196, SecondaryColor, SecondaryColorSmooth, 16);
+    tftPrint(ACENTER, TR("MODE - сохранить, BAND - отмена", "MODE: save, BAND: cancel"), 160, 214, GreyoutColor, BackgroundColor, 16);
+  }
+
+  bool save = false;
+  byte typed = 0;                             // digits typed into the field
+  for (;;) {
+    uint16_t tx = 0, ty = 0;
+    int in = neInput(tx, ty);
+    if (in == 0) {
+      delay(5);
+      continue;
+    }
+    extrasClick(in == 1 || in == -1);
+    byte old = cur;
+    int oldV = v[cur];
+    bool done = false;
+    int step = 0;
+    if (in == 1 || in == -1) {
+      step = in;
+    } else if (in == 10) {
+      cur = (cur + 1) % n;
+    } else if (in == 11) {
+      cur = (cur + n - 1) % n;
+    } else if (in == 12) {
+      save = true;
+      done = true;
+    } else if (in == 13) {
+      done = true;
+    } else if (in == 14) {                   // DX: start the field again
+      typed = 0;
+      v[cur] = lo[cur];
+    } else if (in >= 30) {
+      int d = in - 30;
+      int nv = typed ? v[cur] * 10 + d : d;
+      typed++;
+      if (nv <= hi[cur]) v[cur] = nv;
+      if (typed >= (cur == 4 ? 4 : 2)) {
+        if (v[cur] < lo[cur]) v[cur] = lo[cur];
+        cur = (cur + 1) % n;
+      }
+    } else if (in == 20) {
+      if (ty < 28) {
+        done = true;
+      } else if (touch && ty >= 200) {
+        if (tx < 160) done = true; else { save = true; done = true; }
+      } else if (touch && ty >= by - 4 && ty < by + 40 && (tx < 120 || tx > 200)) {
+        step = (tx < 160) ? -1 : 1;
+      } else {
+        for (byte f = 0; f < n; f++) {
+          bool date = f >= 2;
+          int y = date ? TE_DY : TE_Y, h = date ? 38 : 64;
+          if (tx >= teX[f] - 6 && tx < teX[f] + teW[f] + 6 && ty >= y - 6 && ty < y + h + 6) cur = f;
+        }
+      }
+    }
+    if (step) {
+      int range = hi[cur] - lo[cur] + 1;
+      v[cur] = lo[cur] + ((v[cur] - lo[cur] + step) % range + range) % range;
+    }
+    if (n > 2 && !(typed && cur >= 3)) {      // a day the month does not have (not while typing it)
+      byte dm = daysInMonth(v[3], v[4]);
+      if (v[2] > dm) {
+        v[2] = dm;
+        teDrawField(2, v[2], cur == 2);
+      }
+    }
+    if (cur != old || done) {                // a field left half typed (e.g. month "0")
+      if (v[old] < lo[old]) v[old] = lo[old];
+      if (v[old] > hi[old]) v[old] = hi[old];
+      if (n > 2 && v[2] > daysInMonth(v[3], v[4])) v[2] = daysInMonth(v[3], v[4]);
+    }
+    if (done) break;
+    if (cur != old) {
+      typed = 0;
+      teDrawField(old, v[old], false);
+      if (n > 2 && old != 2) teDrawField(2, v[2], cur == 2);
+      teDrawField(cur, v[cur], true);
+    } else if (v[cur] != oldV) {
+      teDrawField(cur, v[cur], true);
+    }
+  }
+  rotary = 0;
+  touch_detect = false;
+  firstTouchHandled = false;
+  return save;
+}
+
+static String localTimeText() {
+  time_t utc = rtc.getEpoch();
+  time_t lt = utc + localOffset(utc);
+  struct tm t;
+  localtime_r(&lt, &t);
+  return two(t.tm_hour) + ":" + two(t.tm_min);
+}
+
+static bool alarmTimeEdit() {
+  int v[2] = {x_alarmHour, x_alarmMin};
+  static const int lo[2] = {0, 0}, hi[2] = {23, 59};
+  if (!timeFieldsEdit(TR("ВРЕМЯ БУДИЛЬНИКА", "ALARM TIME"), 2, v, lo, hi)) return false;
+  x_alarmHour = v[0];
+  x_alarmMin = v[1];
+  saveAlarm();
+  lastAlarmMinute = -1;
+  bellDirty = true;
+  return true;
+}
+
+static bool clockSetEdit() {
+  int v[5] = {12, 0, 1, 1, 2026};
+  if (clockValid()) {
+    time_t utc = rtc.getEpoch();
+    time_t lt = utc + localOffset(utc);
+    struct tm t;
+    localtime_r(&lt, &t);
+    v[0] = t.tm_hour;
+    v[1] = t.tm_min;
+    v[2] = t.tm_mday;
+    v[3] = t.tm_mon + 1;
+    v[4] = t.tm_year + 1900;
+  }
+  static const int lo[5] = {0, 0, 1, 1, 2024}, hi[5] = {23, 59, 31, 12, 2099};
+  if (!timeFieldsEdit(TR("УСТАНОВКА ЧАСОВ", "SET THE CLOCK"), 5, v, lo, hi)) return false;
+  struct tm t;
+  memset(&t, 0, sizeof(t));
+  t.tm_hour = v[0];
+  t.tm_min = v[1];
+  t.tm_mday = v[2];
+  t.tm_mon = v[3] - 1;
+  t.tm_year = v[4] - 1900;
+  time_t local = mktime(&t);                  // no TZ is set: read as UTC
+  long off = (long)NTPoffset * 3600L;
+  if (autoDST && isDST(local)) off += 3600;
+  time_t utc = local - off;
+  rtc.setTime(utc);
+  struct tm g;
+  gmtime_r(&utc, &g);
+  rx8010_setTime(&g);                         // the clock chip keeps UTC as well
+  rtcset = true;
+  rds_clockold = "";
+  bellDirty = true;
+  return true;
+}
+
+void extrasAfterMemoryStore(byte pos) {
+  if (!x_askName || pos >= EE_PRESETS_CNT || memCellEmpty(pos)) return;
+  memNameEdit(pos);
+  leave = true;
+  BuildDisplay();
+  SelectBand();
+  if (tunemode == TUNE_MEM) {
+    radio.rds.stationName = extrasCellName(pos);
+    ShowFreq(0);
+  }
+}

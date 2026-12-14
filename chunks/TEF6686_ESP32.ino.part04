@@ -1,0 +1,1160 @@
+ = BWsetOpen;
+    doBW();  // the selector is still open, so this only brings the tuner back
+    if (iMSset != iMSsetOpen || EQset != EQsetOpen) {
+      iMSset = iMSsetOpen;
+      EQset = EQsetOpen;
+      BWSelectorApplyiMSEQ();
+    }
+    cueBack();
+  }
+  BWtune = false;
+  freq_in = 0;
+  if (advancedRDS) {
+    BuildAdvancedRDS();
+    doBW();
+  } else if (afscreen) {
+    BuildAFScreen();
+    doBW();
+  } else {
+    BuildDisplay();
+    SelectBand();  // applies and saves the bandwidth, and shows iMS and EQ again
+  }
+}
+
+void doBWtuneDown() {
+  rotary = 0;
+  byte old = BWsettemp;
+  BWsettemp--;
+  if (band < BAND_GAP) {
+    if (BWsettemp > 20 || BWsettemp == 0) BWsettemp = 20;
+  } else {
+    if (BWsettemp > 4 && BWsettemp < 20) BWsettemp = 4; else if (BWsettemp == 0) BWsettemp = 20;
+  }
+  BWSelectorPreview();
+  drawBWButton(old, false);
+  drawBWButton(BWsettemp, true);
+  cuePosition(BWsettemp == 20 ? (band < BAND_GAP ? 19 : 4) : BWsettemp - 1, band < BAND_GAP ? 20 : 5);
+}
+
+void doBWtuneUp() {
+  rotary = 0;
+  byte old = BWsettemp;
+  BWsettemp++;
+  if (band < BAND_GAP) {
+    if (BWsettemp > 20) BWsettemp = 1;
+  } else {
+    if (BWsettemp > 4 && BWsettemp < 20) BWsettemp = 20; else if (BWsettemp > 20) BWsettemp = 1;
+  }
+  BWSelectorPreview();
+  drawBWButton(old, false);
+  drawBWButton(BWsettemp, true);
+  cuePosition(BWsettemp == 20 ? (band < BAND_GAP ? 19 : 4) : BWsettemp - 1, band < BAND_GAP ? 20 : 5);
+}
+
+// Follow the same model-dependent direction as the regular menu and band picker.
+void BWSelectorMove(bool dir) {
+  bool forward = (hardwaremodel == BASE_ILI9341) ? dir : !dir;
+  if (forward) doBWtuneUp(); else doBWtuneDown();
+}
+
+void doTuneMode() {
+  switch (tunemode) {
+    case TUNE_MAN:
+      if (band == BAND_SW) {
+        if (showSWMIBand && nowToggleSWMIBand) {
+          tunemode = TUNE_MI_BAND;
+        } else {
+          tunemode = TUNE_AUTO;
+        }
+      } else {
+        tunemode = TUNE_AUTO;
+      }
+      break;
+
+    case TUNE_MI_BAND:
+    case TUNE_AUTO:
+      tunemode = TUNE_MEM;
+      break;
+
+    case TUNE_MEM:
+      if (!bandforbidden) tunemode = TUNE_MAN;
+      break;
+  }
+  ShowTuneMode();
+  ShowMemoryPos();
+  cuePosition(tunemode == TUNE_MAN ? 0 : tunemode == TUNE_MEM ? 2 : 1, 3);
+  EEPROM.writeByte(EE_BYTE_TUNEMODE, tunemode);
+  EEPROM.commit();
+}
+
+void ShowTuneMode() {
+  if (keylock) {
+    ShowKeyLock(false);
+    return;
+  }
+  if (!screenmute) {
+    switch (tunemode) {
+      case TUNE_MAN:
+        if (band == BAND_SW && nowToggleSWMIBand) {
+          tftPrint(ACENTER, "AUTO", 22, 60, GreyoutColor, GreyoutColor, 16);
+          tft.fillRoundRect(2, 58, 40, 18, 2, GreyoutColor);
+          tftPrint(ACENTER, "BAND", 22, 60, BackgroundColor, GreyoutColor, 16);
+        } else {
+          tftPrint(ACENTER, "BAND", 22, 60, GreyoutColor, GreyoutColor, 16);
+          tft.fillRoundRect(2, 58, 40, 18, 2, GreyoutColor);
+          tftPrint(ACENTER, "AUTO", 22, 60, BackgroundColor, GreyoutColor, 16);
+        }
+
+        tft.fillRoundRect(2, 36, 40, 18, 2, SecondaryColor);
+        tftPrint(ACENTER, "MAN", 22, 38, BackgroundColor, SecondaryColor, 16);
+
+        tft.fillRoundRect(2, 80, 40, 18, 2, GreyoutColor);
+        tftPrint(ACENTER, "MEM", 22, 82, BackgroundColor, GreyoutColor, 16);
+        break;
+
+      case TUNE_AUTO:
+        tft.fillRoundRect(2, 58, 40, 18, 2, SecondaryColor);
+        tftPrint(ACENTER, "AUTO", 22, 60, BackgroundColor, SecondaryColor, 16);
+
+        tft.fillRoundRect(2, 36, 40, 18, 2, GreyoutColor);
+        tftPrint(ACENTER, "MAN", 22, 38, BackgroundColor, GreyoutColor, 16);
+
+        tft.fillRoundRect(2, 80, 40, 18, 2, GreyoutColor);
+        tftPrint(ACENTER, "MEM", 22, 82, BackgroundColor, GreyoutColor, 16);
+        break;
+
+      case TUNE_MEM:
+        if (band == BAND_SW && nowToggleSWMIBand) {
+          tftPrint(ACENTER, "AUTO", 22, 60, GreyoutColor, GreyoutColor, 16);
+
+          tft.fillRoundRect(2, 58, 40, 18, 2, GreyoutColor);
+          tftPrint(ACENTER, "BAND", 22, 60, BackgroundColor, GreyoutColor, 16);
+        } else {
+          tftPrint(ACENTER, "BAND", 22, 60, BackgroundColor, GreyoutColor, 16);
+
+          tft.fillRoundRect(2, 58, 40, 18, 2, GreyoutColor);
+          tftPrint(ACENTER, "AUTO", 22, 60, BackgroundColor, GreyoutColor, 16);
+        }
+
+        tft.fillRoundRect(2, 36, 40, 18, 2, GreyoutColor);
+        tftPrint(ACENTER, "MAN", 22, 38, BackgroundColor, GreyoutColor, 16);
+
+        if (memorystore) {
+          tft.fillRoundRect(2, 80, 40, 18, 2, SignificantColor);
+          tftPrint(ACENTER, "MEM", 22, 82, BackgroundColor, SignificantColor, 16);
+        } else {
+          tft.fillRoundRect(2, 80, 40, 18, 2, SecondaryColor);
+          tftPrint(ACENTER, "MEM", 22, 82, BackgroundColor, SecondaryColor, 16);
+        }
+        break;
+
+      case TUNE_MI_BAND:
+        tft.fillRoundRect(2, 58, 40, 18, 2, SecondaryColor);
+        tftPrint(ACENTER, "BAND", 22, 60, BackgroundColor, SecondaryColor, 16);
+
+        tft.fillRoundRect(2, 36, 40, 18, 2, GreyoutColor);
+        tftPrint(ACENTER, "MAN", 22, 38, BackgroundColor, GreyoutColor, 16);
+
+        tft.fillRoundRect(2, 80, 40, 18, 2, GreyoutColor);
+        tftPrint(ACENTER, "MEM", 22, 82, BackgroundColor, GreyoutColor, 16);
+        break;
+    }
+  }
+}
+
+void ShowRSSI() {
+  if (wifi) rssi = WiFi.RSSI(); else rssi = 0;
+  if (rssiold != rssi) {
+    if (rssiold == 0) drawIcon(282, 3, WiFiX, 30, 25, BackgroundColor);
+    rssiold = rssi;
+    if (!wifi && batterydetect) {
+      drawIcon(282, 3, WiFi4, 30, 25, BackgroundColor);
+    } else if (rssi == 0) {
+      drawIcon(282, 3, WiFi4, 30, 25, GreyoutColor);
+      drawIcon(282, 3, WiFiX, 30, 25, BarSignificantColor);
+    } else if (rssi > -50 && rssi < 0) {
+      drawIcon(282, 3, WiFi4, 30, 25, WifiColorHigh);
+    } else if (rssi > -60) {
+      drawIcon(282, 3, WiFi4, 30, 25, GreyoutColor);
+      drawIcon(282, 3, WiFi3, 30, 25, WifiColorHigh);
+    } else if (rssi > -70) {
+      drawIcon(282, 3, WiFi4, 30, 25, GreyoutColor);
+      drawIcon(282, 3, WiFi2, 30, 25, WifiColorLow);
+    } else {
+      drawIcon(282, 3, WiFi4, 30, 25, GreyoutColor);
+      drawIcon(282, 3, WiFi1, 30, 25, WifiColorLow);
+    }
+  }
+}
+
+void CycleBatteryDisplay() {
+  screensavertimer = millis();
+  tottimer = millis();
+  batteryoptions = (batteryoptions + 1) % RADIO_BATTERY_CNT;
+  EEPROM.writeByte(EE_BYTE_BATTERY_OPTIONS, batteryoptions);
+  EEPROM.commit();
+  // Erase the previous representation and invalidate all cached values.
+  tft.fillRect(277, 3, 41, 25, BackgroundColor);
+  batteryold = 255;
+  batteryVold = -100;
+  vPerold = -100;
+  batupdatetimer = millis() - TIMER_BAT_TIMER;
+  ShowBattery();
+}
+
+// Battery values share a 33 px field. Use the compact stock font for every UI theme,
+// clear the old value first, and centre it so 100% and 4.20 V never overlap the frame.
+static void ShowBatteryText(const String &text) {
+  tft.fillRoundRect(279, 8, 33, 16, 2, BackgroundColor);
+  tft.loadFont(language == LANGUAGE_CHS ? FONT16_CHS : FONT16);
+  tft.setTextColor(BatteryValueColor, BackgroundColor, false);
+  tft.setTextDatum(TC_DATUM);
+  tft.drawString(text, 295, 9, 1);
+  tft.unloadFont();
+}
+
+void ShowBattery() {
+  if (millis() - batupdatetimer >= TIMER_BAT_TIMER) {  // overflow safe
+    batupdatetimer = millis();
+  } else {
+    return;
+  }
+
+  long mv = analogReadMilliVolts(BATTERY_PIN) * 2;      // assume a half divider; map() works on integers, so stay in millivolts
+  float v = mv / 1000.0;
+  const long mvEmpty = BAT_LEVEL_EMPTY * 1000;
+  const long mvFull = BAT_LEVEL_FULL * 1000;
+  battery = map(constrain(mv, mvEmpty, mvFull), mvEmpty, mvFull, 0, BAT_LEVEL_STAGE);
+  byte batteryprobe = map(constrain(mv, mvEmpty, mvFull), mvEmpty, mvFull, 0, 20);
+
+  if (batteryold != batteryprobe) {
+    if (batterydetect) {
+      if (battery == 0) {
+        tft.drawRoundRect(277, 6, 37, 20, 2, BarSignificantColor);
+        tft.fillRoundRect(313, 13, 4, 6, 2, BarSignificantColor);
+      } else {
+        tft.drawRoundRect(277, 6, 37, 20, 2, ActiveColor);
+        tft.fillRoundRect(313, 13, 4, 6, 2, ActiveColor);
+      }
+      if (batteryoptions != BATTERY_VALUE && batteryoptions != BATTERY_PERCENT && battery != 0) {
+        tft.fillRoundRect(279, 8, (battery * 8) , 16, 2, BarInsignificantColor);
+      } else {
+        tft.fillRoundRect(279, 8, 33, 16, 2, BackgroundColor);
+      }
+    }
+    batteryold = batteryprobe;
+  }
+
+  if (batterydetect) {                                   // The text is refreshed independently of the bar segments
+    float vPer = constrain((v - BATTERY_LOW_VALUE) / (BATTERY_FULL_VALUE - BATTERY_LOW_VALUE), 0.0, 1.0) * 100;
+
+    if (batteryoptions == BATTERY_VALUE && fabs(v - batteryVold) > 0.05) {
+      ShowBatteryText(String(v, 2) + "V");
+      batteryVold = v;
+    } else if (batteryoptions == BATTERY_PERCENT && fabs(vPer - vPerold) >= 1.0) {
+      ShowBatteryText(String(vPer, 0) + "%");
+      vPerold = vPer;
+    }
+  }
+}
+
+void CheckBatteryWarning() {
+  if (!batterydetect || wifi || screenmute || batteryWarningActive) return;
+  if (menu || BWtune || freqkeypadtune || freqBandPicker || afscreen || rdsstatscreen || scandxmode) return;
+  if (extrasModScreenOpen()) return;     // SverTEF MOD: not over the spectrum, big clock, quick menu, monitor
+  if (batteryWarningTimer != 0 && millis() - batteryWarningTimer < TIMER_BATTERY_WARNING_REPEAT) return;
+
+  float v = analogReadMilliVolts(BATTERY_PIN) * 0.002; // assume a half divider
+  if (v > BAT_LEVEL_WARN) return;
+
+  batteryWarningActive = true;
+  batteryWarningTimer = millis();
+
+  tft.drawRoundRect(10, 30, 300, 170, 5, ActiveColor);
+  tft.fillRoundRect(12, 32, 296, 166, 5, BackgroundColor);
+  tftPrint(ACENTER, textUI(328), 160, 90, ActiveColor, ActiveColorSmooth, 28);
+  tftPrint(ACENTER, textUI(329), 160, 140, ActiveColor, ActiveColorSmooth, 16);
+
+  radio.tone(200, -5, 2000);
+}
+
+void DataPrint(String string) {
+  if (XDRGTKUSB) Serial.print(string);
+  if (XDRGTKTCP) TcpPrint(string);
+}
+
+void TuneUp() {
+  aftest = true;
+  aftimer = millis();
+  unsigned int temp = 0;
+  if (stepsize == 0) {
+    if (band > BAND_GAP) {
+      if (frequency_AM <= MWHighEdgeSet && frequency_AM >= MWLowEdgeSet) {
+        if (!lwmwstepsize) {
+          temp = FREQ_MW_STEP_9K;
+          frequency_AM = (frequency_AM / FREQ_MW_STEP_9K) * FREQ_MW_STEP_9K;
+        } else if (lwmwstepsize) {
+          temp = FREQ_MW_STEP_10K;
+          frequency_AM = (frequency_AM / FREQ_MW_STEP_10K) * FREQ_MW_STEP_10K;
+        }
+      } else if (frequency_AM < MWLowEdgeSet) {                                            // LW follows the MW region setting
+        temp = lwmwstepsize ? FREQ_MW_STEP_10K : FREQ_MW_STEP_9K;
+        frequency_AM = (frequency_AM / temp) * temp;
+      } else if (frequency_AM <= SWHighEdgeSet && frequency_AM >= SWLowEdgeSet) {
+        temp = FREQ_SW_STEP_5K;
+        frequency_AM = (frequency_AM / FREQ_SW_STEP_5K) * FREQ_SW_STEP_5K;
+      }
+#ifdef HAS_AIR_BAND
+      else if (frequency_AM < AIRHighEdgeSet && frequency_AM > AIRLowEdgeSet) {
+
+        if (airstepsize == 0) temp = FREQ_AIR_STEP_25K;
+        else temp = FREQ_AIR_STEP_8K33;
+      }
+#endif
+    } else {
+      if (band == BAND_OIRT) {
+        temp = FREQ_OIRT_STEP_30K;
+      } else {
+        switch (fmdefaultstepsize) {
+          case 0: temp = FREQ_FM_STEP_50K; break;
+          case 1: temp = FREQ_FM_STEP_100K; break;
+          case 2: temp = FREQ_FM_STEP_200K; break;
+        }
+      }
+    }
+  }
+  if (stepsize == 1) temp = 1;
+  else if (stepsize == 2) temp = 10;
+  else if (stepsize == 3) temp = 100;
+  else if (stepsize == 4) temp = 1000;
+  if (rotarycounter > 2) temp *= 2;
+
+  if (band == BAND_FM) {
+    frequency += temp;
+    if (scandxmode) {
+      while (IsFrequencyUsed(frequency)) {
+        frequency += temp;
+      }
+    }
+
+    if (fmdefaultstepsize == 2 && stepsize == 0 && frequency == 8795) frequency = 8790;
+    if (frequency >= (HighEdgeSet * 10) + 1) {
+      if (scandxmode) rabbitearssend();
+      frequency = LowEdgeSet * 10;
+      if (fmdefaultstepsize == 2 && stepsize == 0 && frequency == 8750) frequency = 8775;
+      if (audiofeedback) EdgeBeeper();
+    }
+    radio.SetFreq(frequency);
+  } else if (band == BAND_OIRT) {
+    frequency_OIRT += temp;
+    if (scandxmode) {
+      while (IsFrequencyUsed(frequency_OIRT)) {
+        frequency_OIRT += temp;
+      }
+    }
+    if (frequency_OIRT > HighEdgeOIRTSet) {
+      frequency_OIRT = LowEdgeOIRTSet;
+      if (audiofeedback) EdgeBeeper();
+    }
+    radio.SetFreq(frequency_OIRT);
+  } else if (band == BAND_LW) {
+    frequency_AM += temp;
+    if (frequency_AM > LWHighEdgeSet) {
+      frequency_AM = LWLowEdgeSet;
+      if (audiofeedback) EdgeBeeper();
+    }
+    radio.SetFreqAM(frequency_AM);
+    frequency_LW = frequency_AM;
+  } else if (band == BAND_MW) {
+    frequency_AM += temp;
+    if (frequency_AM > MWHighEdgeSet) {
+      frequency_AM = MWLowEdgeSet;
+      if (audiofeedback) EdgeBeeper();
+    }
+    radio.SetFreqAM(frequency_AM);
+    frequency_MW = frequency_AM;
+  } else if (band == BAND_SW) {
+    if (rotarycounter > 2) temp *= 2;
+    frequency_AM += temp;
+    if (frequency_AM > SWHighEdgeSet) {
+      frequency_AM = SWLowEdgeSet;
+      if (audiofeedback) EdgeBeeper();
+    }
+    radio.SetFreqAM(frequency_AM);
+    frequency_SW = frequency_AM;
+  }
+#ifdef HAS_AIR_BAND
+  else if (band == BAND_AIR) {
+    frequency_AM += temp;
+    if (frequency_AM > AIRHighEdgeSet) {
+      frequency_AM = AIRLowEdgeSet;
+      if (audiofeedback) EdgeBeeper();
+    }
+    radio.SetFreqAM(frequency_AM);
+    frequency_AIR = frequency_AM;
+  }
+#endif
+  radio.clearRDS(fullsearchrds);
+  if (RDSSPYUSB) Serial.print("G:\r\nRESET-------\r\n\r\n");
+  if (RDSSPYTCP) TcpPrint("G:\r\nRESET-------\r\n\r\n");
+}
+
+void TuneDown() {
+  aftest = true;
+  aftimer = millis();
+  unsigned int temp = 0;
+  if (stepsize == 0) {
+    if (band > BAND_GAP) {
+      if (frequency_AM <= MWHighEdgeSet && frequency_AM >= MWLowEdgeSet) {                 // Inclusive edges, same as TuneUp
+        if (!lwmwstepsize) {
+          temp = FREQ_MW_STEP_9K;
+          frequency_AM = (frequency_AM / FREQ_MW_STEP_9K) * FREQ_MW_STEP_9K;
+        } else if (lwmwstepsize) {
+          temp = FREQ_MW_STEP_10K;
+          frequency_AM = (frequency_AM / FREQ_MW_STEP_10K) * FREQ_MW_STEP_10K;
+        }
+      } else if (frequency_AM < MWLowEdgeSet) {                                            // LW follows the MW region setting
+        temp = lwmwstepsize ? FREQ_MW_STEP_10K : FREQ_MW_STEP_9K;
+        frequency_AM = (frequency_AM / temp) * temp;
+      } else {
+        temp = FREQ_SW_STEP_5K;
+        frequency_AM = (frequency_AM / FREQ_SW_STEP_5K) * FREQ_SW_STEP_5K;
+      }
+    } else {
+      if (band == BAND_OIRT) {
+        temp = FREQ_OIRT_STEP_30K;
+      } else {
+        switch (fmdefaultstepsize) {
+          case 0: temp = FREQ_FM_STEP_50K; break;
+          case 1: temp = FREQ_FM_STEP_100K; break;
+          case 2: temp = FREQ_FM_STEP_200K; break;
+        }
+      }
+    }
+  }
+  if (stepsize == 1) temp = 1;
+  else if (stepsize == 2) temp = 10;
+  else if (stepsize == 3) temp = 100;
+  else if (stepsize == 4) temp = 1000;
+  if (rotarycounter > 2) temp *= 2;
+
+  if (band == BAND_FM) {
+    frequency -= temp;
+    if (fmdefaultstepsize == 2 && stepsize == 0 && frequency == 8770) frequency = 8775;
+    if (fmdefaultstepsize == 2 && stepsize == 0 && frequency == 8755) frequency = 10790;
+
+    if (frequency < LowEdgeSet * 10) {
+      frequency = HighEdgeSet * 10;
+      if (fmdefaultstepsize == 2 && stepsize == 0 && frequency == 10800) frequency = 10790;
+      if (audiofeedback) EdgeBeeper();
+    }
+    radio.SetFreq(frequency);
+  } else if (band == BAND_OIRT) {
+    frequency_OIRT -= temp;
+    if (frequency_OIRT < LowEdgeOIRTSet) {
+      frequency_OIRT = HighEdgeOIRTSet;
+      if (audiofeedback) EdgeBeeper();
+    }
+    radio.SetFreq(frequency_OIRT);
+  } else if (band == BAND_LW) {
+    frequency_AM -= temp;
+    if (frequency_AM < LWLowEdgeSet) {
+      frequency_AM = LWHighEdgeSet;
+      if (audiofeedback) EdgeBeeper();
+    }
+    radio.SetFreqAM(frequency_AM);
+    frequency_LW = frequency_AM;
+  } else if (band == BAND_MW) {
+    frequency_AM -= temp;
+    if (frequency_AM < MWLowEdgeSet) {
+      frequency_AM = MWHighEdgeSet;
+      if (audiofeedback) EdgeBeeper();
+    }
+    radio.SetFreqAM(frequency_AM);
+    frequency_MW = frequency_AM;
+  } else if (band == BAND_SW) {
+    if (rotarycounter > 2) temp *= 2;
+    frequency_AM -= temp;
+    if (frequency_AM < SWLowEdgeSet) {
+      frequency_AM = SWHighEdgeSet;
+      if (audiofeedback) EdgeBeeper();
+    }
+    radio.SetFreqAM(frequency_AM);
+    frequency_SW = frequency_AM;
+  }
+  radio.clearRDS(fullsearchrds);
+  if (RDSSPYUSB) Serial.print("G:\r\nRESET-------\r\n\r\n");
+  if (RDSSPYTCP) TcpPrint("G:\r\nRESET-------\r\n\r\n");
+}
+
+void EdgeBeeper() {
+  radio.tone(50, -5, 2000);
+  if (radio.mute) {
+    radio.setMute();
+    if (!screenmute) {
+      drawIcon(249, 4, Speaker, 28, 24, PrimaryColor);
+    }
+  } else {
+    radio.setUnMute();
+    if (!screenmute) {
+      drawIcon(249, 4, Speaker, 28, 24, GreyoutColor);
+    }
+  }
+}
+
+void Seek(bool mode) {
+  radio.setMute();
+  if (seekinit) {
+    if (stepsize != 0) {
+      stepsize = 0;
+      RoundStep();
+      ShowStepSize();
+    }
+    seekinit = false;
+  }
+
+  if (!screenmute) {
+    drawIcon(249, 4, Speaker, 28, 24, PrimaryColor);
+  }
+  if (!mode) TuneDown(); else TuneUp();
+  delay(50);
+
+  ShowFreq(0);
+  if (XDRGTKUSB || XDRGTKTCP) {
+    AnnounceFreq();
+  }
+
+  if (band < BAND_GAP) {
+    radio.getStatus(SStatus, USN, WAM, OStatus, BW, MStatus, CN);
+    if ((USN < fmscansens * 30) && (WAM < 230) && (OStatus < 80 && OStatus > -80) && (!usesquelch || (Squelch < SStatus || Squelch == 920))) {
+      seek = false;
+      radio.setUnMute();
+      if (!screenmute) {
+        drawIcon(249, 4, Speaker, 28, 24, GreyoutColor);
+      }
+      store = true;
+    } else {
+      seek = true;
+      if (RDSSPYUSB) Serial.print("G:\r\nRESET-------\r\n\r\n");
+      if (RDSSPYTCP) TcpPrint("G:\r\nRESET-------\r\n\r\n");
+    }
+  } else {
+    radio.getStatusAM(SStatus, USN, WAM, OStatus, BW, MStatus, CN);
+    if ((USN < amscansens * 30) && (OStatus < 20 && OStatus > -20) && (!usesquelch || (Squelch < SStatus || Squelch == 920))) {
+      seek = false;
+      radio.setUnMute();
+      if (!screenmute) {
+        drawIcon(249, 4, Speaker, 28, 24, GreyoutColor);
+      }
+      store = true;
+    } else {
+      seek = true;
+    }
+  }
+}
+
+void SetTunerPatch() {
+  if (TEF != 102 && TEF != 205) {
+    radio.init(102);
+    uint16_t device;
+    uint16_t hw;
+    uint16_t sw;
+    radio.getIdentification(device, hw, sw);
+    TEF = highByte(hw) * 100 + highByte(sw);
+    tft.fillScreen(BackgroundColor);
+    setBacklightPWM(map(ContrastSet, 0, 100, 15, 255));
+
+    if (TEF != 102 && TEF != 205) {
+      tftPrint(ACENTER, textUI(35), 150, 78, ActiveColor, ActiveColorSmooth, 28);
+      for (;;);
+    }
+    EEPROM.writeByte(EE_BYTE_TEF, TEF);
+    EEPROM.commit();
+    Tuner_Reset();
+    ESP.restart();
+  }
+}
+
+// SverTEF: the ISR only keeps the last direction in "rotary"; when the loop is
+// busy drawing, the detents turned meanwhile were lost (the knob felt stuck).
+// encPending counts them; the loop does the extra steps (same direction only,
+// at most 8 at once).
+int encExtraSteps(int dir) {
+  noInterrupts();
+  int p = encPending;
+  encPending = 0;
+  if (p * dir >= 1) rotary = 0;             // every detent so far is counted here
+  interrupts();
+  if (p * dir <= 1) return 0;
+  return min(abs(p) - 1, 8);
+}
+
+void read_encoder() {
+  if (!digitalRead(ROTARY_PIN_A) || !digitalRead(ROTARY_PIN_B)) {
+    unsigned long rotaryElapsed = millis() - rotarytimer;
+    if (rotaryElapsed >= 45) {
+      rotarycounteraccelerator = 6;  // Quick flicks
+      rotarycounter = 0;
+    } else if (rotaryElapsed >= 30) {
+      rotarycounteraccelerator = 4;
+      rotarycounter = 0;
+    } else if (rotaryElapsed >= 15) {
+      rotarycounteraccelerator = 2;  // Steady fast
+      rotarycounter = 0;
+    }
+  }
+
+  static uint8_t old_AB = 3;
+  static int8_t encval = 0;
+  static const int8_t enc_states[] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
+
+  old_AB <<= 2;
+
+  if (digitalRead(ROTARY_PIN_A)) old_AB |= 0x02;
+  if (digitalRead(ROTARY_PIN_B)) old_AB |= 0x01;
+  encval += enc_states[( old_AB & 0x0f )];
+  if (!(255 - old_AB)) encval = 0; // Unstick -2 or 2
+
+  if (optenc) {
+    if (encval > 4) {
+      if (rotarymode) rotary = -1; else rotary = 1;
+      encval = 0;
+    } else if (encval < -4) {
+      if (rotarymode) rotary = 1; else rotary = -1;
+      encval = 0;
+    }
+  } else {
+    if (encval > encStepTrans) {
+      if (rotarymode) rotary = -1; else rotary = 1;
+      if (encPending > -100 && encPending < 100) encPending += rotary;
+      rotarycounter = rotarycounter + 1;                                           // ++ on a volatile is deprecated in C++20
+      rotarytimer = millis();
+      encval = 0;
+    } else if (encval < -encStepTrans) {
+      if (rotarymode) rotary = 1; else rotary = -1;
+      if (encPending > -100 && encPending < 100) encPending += rotary;
+      rotarycounter = rotarycounter + 1;                                           // ++ on a volatile is deprecated in C++20
+      rotarytimer = millis();
+      encval = 0;
+    }
+  }
+
+  if ((old_AB & 0x03) == 0x03) encval = 0; // Discard stale partial count at rest
+}
+
+void MuteScreen(bool setting) {
+  if (!setting && screenmute) {
+    screenmute = false;
+    setupmode = true;
+    leave = true;
+    tft.writecommand(0x11);
+    setBacklightPWM(map(ContrastSet, 0, 100, 15, 255));
+    if (band < BAND_GAP) {
+      if (afscreen) {
+        BuildAFScreen();
+        freq_in = 0;
+      } else if (advancedRDS) {
+        BuildAdvancedRDS();
+        freq_in = 0;
+      } else if (rdsstatscreen) {
+        BuildRDSStatScreen();
+        freq_in = 0;
+      } else {
+        BuildDisplay();
+        freq_in = 0;
+        SelectBand();
+      }
+    } else {
+      BuildDisplay();
+      freq_in = 0;
+      SelectBand();
+    }
+    setupmode = false;
+  } else if (setting && !screenmute) {
+    screenmute = true;
+    setBacklightPWM(0);
+    tft.writecommand(0x10);
+  }
+}
+
+void DefaultSettings() {
+  EEPROM.writeByte(EE_BYTE_FREQ_KEYPAD, 1);
+  EEPROM.writeByte(EE_BYTE_ARS_DISPLAY, 0);
+  for (byte i = 0; i < 30; i++) {  // empty halls of fame
+    EEPROM.writeByte(EE_SNAKE_SCORES + i, 0xFF);
+    EEPROM.writeByte(EE_TETRIS_SCORES + i, 0xFF);
+    EEPROM.writeByte(EE_TEFMAN_SCORES + i, 0xFF);
+    EEPROM.writeByte(EE_INVADERS_SCORES + i, 0xFF);
+  }
+  EEPROM.writeByte(EE_BYTE_CHECKBYTE, EE_CHECKBYTE_VALUE);
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_FM, 10000);
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_OIRT, FREQ_FM_OIRT_START);
+  EEPROM.writeByte(EE_BYTE_VOLSET, 0);
+  EEPROM.writeUInt(EE_UINT16_CONVERTERSET, 0);
+  EEPROM.writeUInt(EE_UINT16_FMLOWEDGESET, 875);
+  EEPROM.writeUInt(EE_UINT16_FMHIGHEDGESET, 1080);
+  EEPROM.writeByte(EE_BYTE_CONTRASTSET, 50);
+  EEPROM.writeByte(EE_BYTE_STEREOLEVEL, 0);
+  EEPROM.writeByte(EE_BYTE_BANDFM, FM_BAND_ALL);
+  EEPROM.writeByte(EE_BYTE_BANDAM, AM_BAND_ALL);
+  EEPROM.writeByte(EE_BYTE_HIGHCUTLEVEL, 70);
+  EEPROM.writeByte(EE_BYTE_HIGHCUTOFFSET, 0);
+  EEPROM.writeByte(EE_BYTE_LEVELOFFSET, 0);
+  EEPROM.writeByte(EE_BYTE_RTBUFFER, 1);
+  EEPROM.writeByte(EE_BYTE_EDGEBEEP, 0);
+  EEPROM.writeByte(EE_BYTE_SOFTMUTEAM, 1);
+  EEPROM.writeByte(EE_BYTE_SOFTMUTEFM, 0);
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_AM, 828);
+  EEPROM.writeByte(EE_BYTE_LANGUAGE, 0);
+  EEPROM.writeByte(EE_BYTE_SHOWRDSERRORS, 1);
+  EEPROM.writeByte(EE_BYTE_TEF, 0);
+  EEPROM.writeByte(EE_BYTE_STEPSIZE, 0);
+  EEPROM.writeByte(EE_BYTE_TUNEMODE, 0);
+  EEPROM.writeByte(EE_BYTE_OPTENC, 0);
+  EEPROM.writeByte(EE_BYTE_IMSSET, 1);
+  EEPROM.writeByte(EE_BYTE_EQSET, 1);
+  EEPROM.writeByte(EE_BYTE_BAND, BAND_FM);
+  EEPROM.writeByte(EE_BYTE_LOWLEVELSET, -15);
+  EEPROM.writeByte(EE_BYTE_MEMORYPOS, 0);
+  EEPROM.writeByte(EE_BYTE_REGION, 0);
+  EEPROM.writeByte(EE_BYTE_RDS_UNDERSCORE, 0);
+  EEPROM.writeByte(EE_BYTE_USBMODE, 0);
+  EEPROM.writeByte(EE_BYTE_WIFI, 0);
+  EEPROM.writeByte(EE_BYTE_SUBNETCLIENT, 1);
+  EEPROM.writeByte(EE_BYTE_WIFI_STATICIP, 0);
+  EEPROM.writeUInt(EE_UINT16_WIFI_IP, 0);
+  EEPROM.writeUInt(EE_UINT16_WIFI_GATEWAY, 0);
+  EEPROM.writeUInt(EE_UINT16_WIFI_SUBNET, 0);
+  EEPROM.writeByte(EE_BYTE_SHOWSWMIBAND, 1);
+  EEPROM.writeByte(EE_BYTE_RDS_FILTER, 1);
+  EEPROM.writeByte(EE_BYTE_RDS_PIERRORS, 0);
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_LW, 180);
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_MW, 540);
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_SW, 1800);
+  EEPROM.writeString(EE_STRING_XDRGTK_KEY, "password");
+  EEPROM.writeString(EE_STRING_RABBITEARSUSER, "");
+  EEPROM.writeString(EE_STRING_RABBITEARSPASSWORD, "");
+  EEPROM.writeByte(EE_BYTE_USESQUELCH, 1);
+  EEPROM.writeByte(EE_BYTE_PISQUELCH, 0);
+  EEPROM.writeByte(EE_BYTE_FIXEDSQUELCH, 0);
+  EEPROM.writeByte(EE_BYTE_SQUELCHLEVEL, 30);
+  EEPROM.writeByte(EE_BYTE_EONTA, 0);
+  EEPROM.writeByte(EE_BYTE_SHOWMODULATION, 1);
+  EEPROM.writeByte(EE_BYTE_AM_NB, 0);
+  EEPROM.writeByte(EE_BYTE_FM_NB, 0);
+  EEPROM.writeByte(EE_BYTE_AUDIOMODE, 0);
+  EEPROM.writeByte(EE_BYTE_TOUCH_ROTATING, 0);
+  EEPROM.writeByte(EE_BYTE_POWEROPTIONS, 1);
+  EEPROM.writeByte(EE_BYTE_CURRENTTHEME, 0);
+  EEPROM.writeByte(EE_BYTE_FMDEFAULTSTEPSIZE, 1);
+  EEPROM.writeByte(EE_BYTE_SCREENSAVERSET, 0);
+  EEPROM.writeInt(EE_INT16_AMLEVELOFFSET, 0);
+  EEPROM.writeByte(EE_BYTE_UNIT, 0);
+  EEPROM.writeByte(EE_BYTE_AF, 0);
+  EEPROM.writeByte(EE_BYTE_STEREO, 1);
+  EEPROM.writeByte(EE_BYTE_BATTERY_OPTIONS, BATTERY_VALUE);
+  EEPROM.writeByte(EE_BYTE_AM_CO_DECT, 100);
+  EEPROM.writeByte(EE_BYTE_AM_CO_DECT_COUNT, 3);
+  EEPROM.writeByte(EE_BYTE_AM_RF_GAIN, 0);
+  EEPROM.writeByte(EE_BYTE_SORTAF, 1);
+  EEPROM.writeByte(EE_BYTE_STATIONLISTID, 1);
+  EEPROM.writeByte(EE_BYTE_FM_DEEMPHASIS, DEEMPHASIS_50);
+  EEPROM.writeByte(EE_BYTE_BWSET_FM, 0);
+  EEPROM.writeByte(EE_BYTE_BWSET_AM, 2);
+  EEPROM.writeByte(EE_BYTE_BANDAUTOSW, 0);
+  EEPROM.writeByte(EE_BYTE_FASTPS, 1);
+  EEPROM.writeByte(EE_BYTE_TOT, 0);
+  EEPROM.writeByte(EE_BYTE_MWREGION, 0);
+  EEPROM.writeByte(EE_BYTE_AMSCANSENS, 4);
+  EEPROM.writeByte(EE_BYTE_FMSCANSENS, 4);
+  EEPROM.writeByte(EE_BYTE_FREQFONT, 3);
+  EEPROM.writeByte(EE_BYTE_SKIN, 0);
+  EEPROM.writeByte(EE_BYTE_XDRGTKMUTE, 0);
+  EEPROM.writeByte(EE_BYTE_FMAGC, 92);
+  EEPROM.writeByte(EE_BYTE_AMAGC, 100);
+  EEPROM.writeByte(EE_BYTE_FMSI, 1);
+  EEPROM.writeByte(EE_BYTE_SCANSTART, 0);
+  EEPROM.writeByte(EE_BYTE_SCANSTOP, 9);
+  EEPROM.writeByte(EE_BYTE_SCANHOLD, 5);
+  EEPROM.writeByte(EE_BYTE_SCANMEM, 1);
+  EEPROM.writeByte(EE_BYTE_SCANCANCEL, 0);
+  EEPROM.writeByte(EE_BYTE_SCANMUTE, 0);
+  EEPROM.writeByte(EE_BYTE_AUTOSQUELCH, 0);
+  EEPROM.writeByte(EE_BYTE_LONGBANDPRESS, 0);
+  EEPROM.writeByte(EE_BYTE_SHOWCLOCK, 1);
+  EEPROM.writeByte(EE_BYTE_SHOWLONGPS, 1);
+  EEPROM.writeUInt(EE_UINT16_MEMSTARTFREQ, 875);
+  EEPROM.writeUInt(EE_UINT16_MEMSTOPFREQ, 1080);
+  EEPROM.writeByte(EE_BYTE_MEMSTARTPOS, 1);
+  EEPROM.writeByte(EE_BYTE_MEMSTOPPOS, 10);
+  EEPROM.writeByte(EE_BYTE_MEMPIONLY, 1);
+  EEPROM.writeByte(EE_BYTE_MEMDOUBLEPI, 0);
+  EEPROM.writeByte(EE_BYTE_WAITONLYONSIGNAL, 1);
+  EEPROM.writeUInt(EE_UINT16_CALTOUCH1, 300);
+  EEPROM.writeUInt(EE_UINT16_CALTOUCH2, 3450);
+  EEPROM.writeUInt(EE_UINT16_CALTOUCH3, 300);
+  EEPROM.writeUInt(EE_UINT16_CALTOUCH4, 3450);
+  EEPROM.writeUInt(EE_UINT16_CALTOUCH5, 3);
+  EEPROM.writeByte(EE_BYTE_NTPOFFSET, 1);
+  EEPROM.writeByte(EE_BYTE_NTPOFFSET_MIN, 0);
+  EEPROM.writeByte(EE_BYTE_AUTOLOG, 1);
+  EEPROM.writeByte(EE_BYTE_AUTODST, 1);
+  EEPROM.writeByte(EE_BYTE_CLOCKAMPM, 0);
+  EEPROM.writeUInt(EE_UINT16_PICTLOCK, 0);
+
+#ifdef HAS_AIR_BAND
+  EEPROM.writeUInt(EE_UINT16_FREQUENCY_AIR, 135350);
+  EEPROM.writeByte(EE_BYTE_AIRSTEPSIZE, 0);
+#endif
+
+#ifdef DYNAMIC_SPI_SPEED
+  EEPROM.writeByte(EE_BYTE_SPISPEED, 7);
+#else
+  EEPROM.writeByte(EE_BYTE_SPISPEED, 0);
+#endif
+
+  // SverTEF MOD: screen / knob defaults of the target receiver (constants.h)
+  EEPROM.writeByte(EE_BYTE_ROTARYMODE, MOD_DEF_ROTARY);
+  EEPROM.writeByte(EE_BYTE_INVERTDISPLAY, MOD_DEF_INVERT);
+  EEPROM.writeByte(EE_BYTE_DISPLAYFLIP, MOD_DEF_FLIP);
+#ifdef DEEPELEC_DP_66X
+  EEPROM.writeByte(EE_BYTE_HARDWARE_MODEL, PORTABLE_TOUCH_ILI9341);
+#else
+  EEPROM.writeByte(EE_BYTE_HARDWARE_MODEL, PORTABLE_ILI9341);   // most kits are portable; first setup asks
+#endif
+  // SverTEF MOD defaults: Russian UI, Moscow time without DST, 24 h clock
+  EEPROM.writeByte(EE_BYTE_LANGUAGE, LANGUAGE_RUS);
+  EEPROM.writeByte(EE_BYTE_NTPOFFSET, 3);
+  EEPROM.writeByte(EE_BYTE_AUTODST, 0);
+  EEPROM.writeByte(EE_BYTE_CLOCKAMPM, 0);
+
+  for (int i = 0; i < EE_PRESETS_CNT; i++) {
+    EEPROM.writeByte(i + EE_PRESETS_BAND_START, BAND_FM);
+    EEPROM.writeUInt((i * 4) + EE_PRESETS_FREQUENCY_START, EE_PRESETS_FREQUENCY);
+    EEPROM.writeByte(i + EE_PRESET_BW_START, 0);
+    EEPROM.writeByte(i + EE_PRESET_MS_START, 1);
+
+    for (int y = 0; y < 9; y++) {
+      EEPROM.writeByte((i * 9) + y + EE_PRESETS_RDSPS_START, '\0');
+    }
+
+    for (int y = 0; y < 5; y++) {
+      EEPROM.writeByte((i * 5) + y + EE_PRESETS_RDSPI_START, '\0');
+    }
+  }
+
+  extrasDefaults();
+  EEPROM.commit();
+
+  if (!defaultsKeepLogbook) handleCreateNewLogbook();   // SverTEF MOD 1.5.1: an update keeps the logbook
+}
+
+// Draw an anti-aliased pictogram: an 8-bit coverage mask blended with the background colour,
+// the same way the smooth fonts are drawn. Drawing in BackgroundColor erases the pictogram,
+// as it did with the old 1-bit bitmaps. The pictograms always sit on a plain background.
+void drawIcon(int x, int y, const uint8_t *mask, int w, int h, int color) {
+  if (color == BackgroundColor) {
+    tft.fillRect(x, y, w, h, BackgroundColor);
+    return;
+  }
+  uint16_t buf[35 * 25];                                                                        // Largest pictogram
+  if (w * h > 35 * 25) return;
+  for (int i = 0; i < w * h; i++) buf[i] = tft.alphaBlend(pgm_read_byte(mask + i), color, BackgroundColor);
+  bool swap = tft.getSwapBytes();
+  tft.setSwapBytes(true);                                                                       // Native colour values, as alphaBlend returns them
+  tft.pushImage(x, y, w, h, buf);
+  tft.setSwapBytes(swap);
+}
+
+void tftReplace(int8_t offset, const String & textold, const String & text, int16_t x, int16_t y, int color, int smoothcolor, int background, uint8_t fontsize) {
+  const uint8_t *selectedFont = nullptr;
+  if (language == LANGUAGE_CHS) {
+    if (fontsize == 16) selectedFont = FONT16_CHS;
+    if (fontsize == 28) selectedFont = FONT28_CHS;
+  } else {
+    if (fontsize == 16) selectedFont = uiFont16;
+    if (fontsize == 28) selectedFont = uiFont28;
+  }
+  if (fontsize == 48) selectedFont = FONT48;
+
+  tft.loadFont(selectedFont);
+  tft.setTextColor(background, background, false);
+
+  switch (offset) {
+    case -1: tft.setTextDatum(TL_DATUM); break;
+    case 0: tft.setTextDatum(TC_DATUM); break;
+    case 1: tft.setTextDatum(TR_DATUM); break;
+  }
+
+  tft.drawString(textold, x, y);
+  tft.setTextColor(color, smoothcolor, false);
+
+  switch (offset) {
+    case -1: tft.setTextDatum(TL_DATUM); break;
+    case 0: tft.setTextDatum(TC_DATUM); break;
+    case 1: tft.setTextDatum(TR_DATUM); break;
+  }
+
+  String modifiedText = text;
+  modifiedText.replace("\n", " ");
+
+  tft.drawString(modifiedText, x, y);
+  tft.unloadFont();
+}
+
+void tftPrint(int8_t offset, const String & text, int16_t x, int16_t y, int color, int smoothcolor, uint8_t fontsize) {
+  const uint8_t *selectedFont = nullptr;
+  if (language == LANGUAGE_CHS) {
+    if (fontsize == 16) selectedFont = FONT16_CHS;
+    if (fontsize == 28) selectedFont = FONT28_CHS;
+  } else {
+    if (fontsize == 16) selectedFont = uiFont16;
+    if (fontsize == 28) selectedFont = uiFont28;
+  }
+
+  if (fontsize == 48) selectedFont = FONT48;
+
+  tft.loadFont(selectedFont);
+
+  tft.setTextColor(color, smoothcolor, (fontsize == 52 ? true : false));
+
+  switch (offset) {
+    case -1: tft.setTextDatum(TL_DATUM); break;
+    case 0: tft.setTextDatum(TC_DATUM); break;
+    case 1: tft.setTextDatum(TR_DATUM); break;
+  }
+
+  String modifiedText = text;
+  modifiedText.replace("\n", " ");
+
+  tft.drawString(modifiedText, x, y, 1);
+  tft.unloadFont();
+}
+
+// Width in pixels of a text in one of the smooth fonts used by tftPrint()
+uint16_t tftTextWidth(const String & text, uint8_t fontsize) {
+  const uint8_t *selectedFont = FONT16;
+  if (language == LANGUAGE_CHS) {
+    if (fontsize == 16) selectedFont = FONT16_CHS;
+    if (fontsize == 28) selectedFont = FONT28_CHS;
+  } else {
+    if (fontsize == 28) selectedFont = FONT28;
+  }
+  if (fontsize == 48) selectedFont = FONT48;
+  tft.loadFont(selectedFont);
+  uint16_t width = tft.textWidth(text);
+  tft.unloadFont();
+  return width;
+}
+
+void deepSleep() {
+  analogWrite(SMETERPIN, 0);
+  pinMode (STANDBYLED, OUTPUT);
+  digitalWrite(STANDBYLED, LOW);
+  MuteScreen(1);                                // display sleep + backlight off
+  StoreFrequency();
+  radio.setMute();
+  radio.power(1);
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);                          // no reconnect attempts or Wi-Fi radio in standby
+  esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_TIMER);
+  extrasStandbyWake();                          // wake only on a turn of the knob
+  extrasPrepareDeepSleep();
+  esp_deep_sleep_start();
+}
+
+// The EiBi download needs heap that the main screen sprites occupy; the popup only uses OneBigLineSprite.
+void ReleaseMainSprites() {
+  FrequencySprite.unloadFont();
+  FrequencySprite.deleteSprite();
+  RDSSprite.unloadFont();
+  RDSSprite.deleteSprite();
+  PSSprite.unloadFont();
+  PSSprite.deleteSprite();
+  SquelchSprite.deleteSprite();
+  FullLineSprite.unloadFont();
+  FullLineSprite.deleteSprite();
+  SignalSprite.deleteSprite();
+}
+
+void LoadFrequencyFont() {
+  FrequencySprite.loadFont(freqFontData());
+}
+
+void OpenDXModeMenu() {                                                                         // Keypad shortcut to the DX mode menu
+  freq_in = 0;
+  menuoption = ITEM1;
+  menupage = DXMODE;
+  menuitem = 0;
+#ifdef DYNAMIC_SPI_SPEED
+  if (spispeed == SPI_SPEED_AUTO) tft.setSPISpeed(40);
+#endif
+  submenu = true;
+  menu = true;
+  PSSprite.unloadFont();
+  if (language == LANGUAGE_CHS) PSSprite.loadFont(FONT16_CHS); else PSSprite.loadFont(uiFont16);
+  BuildMenu();
+  cueOpen();
+}
+
+void RestoreMainSprites() {
+  FrequencySprite.createSprite(200, 50);
+  FrequencySprite.setTextDatum(TR_DATUM);
+  FrequencySprite.setSwapBytes(true);
+  FrequencySprite.setTextWrap(false);
+
+  RDSSprite.createSprite(165, 19);
+  RDSSprite.setTextDatum(TL_DATUM);
+  RDSSprite.setTextWrap(false);
+
+  PSSprite.createSprite(150, 32);
+  PSSprite.setTextDatum(TL_DATUM);
+  PSSprite.setSwapBytes(true);
+  PSSprite.setTextWrap(false);
+
+  SquelchSprite.createSprite(27, 19);
+  SquelchSprite.setTextDatum(TL_DATUM);
+  SquelchSprite.setSwapBytes(true);
+  SquelchSprite.setTextWrap(false);
+
+  FullLineSprite.createSprite(308, 19);
+  FullLineSprite.setSwapBytes(true);
+  FullLineSprite.setTextWrap(false);
+
+  SignalSprite.createSprite(80, 48);
+  SignalSprite.setTextColor(PrimaryColor, PrimaryColorSmooth, false);
+  SignalSprite.setTextDatum(TR_DATUM);
+  SignalSprite.setSwapBytes(true);
+  SignalSprite.setTextWrap(false);
+
+  UpdateFonts(0);
+}
+
+// SverTEF build 21: the alternative fonts carry Latin-1 and Cyrillic only;
+// Polski, Hrvatski, Ελληνικά, Română, Čeština, Magyar and Srpski need more
+// letters and use the standard font, whatever font is chosen.
+bool uiAltFontFits() {
+  switch (language) {
+    case 2: case 3: case 4: case 5: case 7: case 8: case 18: case LANGUAGE_CHS: return false;
+    default: return true;
+  }
+}
+
+static byte uiFontChoice = 0;
+
+void uiSelectFont(byte f) {                 // SverTEF: 0 standard, 1..7 alternative fonts (FONTALT.h)
+  uiFontChoice = f;
+  if (!uiAltFontFits()) f = 0;
+  switch (f) {
+    case 1: uiFont16 = FONT16_PT; uiFont28 = FONT28_PT; break;
+    case 2: uiFont16 = FONT16_RC; uiFont28 = FONT28_RC; break;
+    case 3: uiFont16 = FONT16_OS; uiFont28 = FONT28_OS; break;
+    case 4: uiFont16 = FONT16_SO; uiFont28 = FONT28_SO; break;
+    case 5: uiFont16 = FONT16_FI; uiFont28 = FONT28_FI; break;
+    case 6: uiFont16 = FONT16_TK; uiFont28 = FONT28_TK; break;
+    case 7: uiFont16 = FONT16_AL; uiFont28 = FONT28_AL; break;
+    default: uiFont16 = FONT16; uiFont28 = FONT28; break;
+  }
+}
+
+void UpdateFonts(byte mode) {
+  uiSelectFont(uiFontChoice);               // SverTEF: the language may have changed
+  switch (mode) {
+    case 0:                                 // Use in radio mode
+      RDSSprite.unloadFont();
+      PSSprite.unloadFont();
+      FullLineSprite.unloadFont();
+      OneBigLineSprite.unloadFont();
+
+      if (language == LANGUAGE_CHS) {
+        RDSSprite.loadFont(FONT16_CHS);
+        if (menu) PSSprite.loadFont(FONT16_CHS); else PSSprite.loadFont(FONT28_CHS);
+        FullLineSprite.loadFont(FONT16_CHS);
+        OneBigLineSprite.loadFont(FONT28_CHS);
+      } else {
+        RDSSprite.loadFont(uiFont16);
+        if (menu) PSSprite.loadFont(uiFont16); else PSSprite.loadFont(uiFont28);
+        FullLineSprite.loadFont(uiFont16);
+        OneBigLineSprite.loadFont(uiFont28);
+      }
+      break;
+
+    case 1:                                 // Unload all
+      FullLineSprite.unloadFont();
+      OneBigLineSprite.unloadFont();
+      RDSSprite.unloadFont();
+      PSSprite.unloadFont();
+      break;
+  }
+}
+
+void cancelDXScan() {
+  tunemode = scanmodeold;
+  memorypos = memoryposold;
+  scandxmode = false;
+  if (scanmute) {
+    radio.setUnMute();
+    drawIcon(249, 4, Speaker, 28, 24, GreyoutColor);
+
+    if (!flashing) {
+      tft.fillRoundRect(2, 80, 40, 18, 2, SecondaryColor);
+      tftPrint(ACENTER, "MEM", 22, 82, BackgroundColor, SecondaryColor, 16);
+    }
+
+    SQ = false;
+    Squelchold = -2;
+  }
+
+  ShowTuneMode();
+  ShowMemoryPos();
+  if (XDRGTKUSB || XDRGTKTCP) DataPrint("J0\n");
+}
+
+void endMenu() {
+  CancelSetupMenu();
+  EEPROM.writeByte(EE_BYTE_FREQ_KEYPAD, freqKeypadEnabled);
+  // SverTEF MOD v1.4: coming back from the spectrum, big clock, monitor or quick
+  // menu the station is the same - its RDS (RT above all, it takes long to come
+  // again) is kept; leaving the settings menu clears it as before
+  if (!extrasEndMenuKeepsRDS()) radio.clearRDS(fullsearchrds);
+  menu = false;
+  menuopen = false;
+  LowLevelInit = true;
+  submenu = false;
+  menuoption = ITEM1;
+  menupage = INDEX;
+  menuitem = 0;
+  EEPROM.writeByte(EE_BYTE_VOLSET, VolSet);
+  EEPROM.writeUInt(EE_UINT16_CONVERTERSET, ConverterSet);
+  EEPROM.writeUInt(EE_UINT16_FMLOWEDGESET, LowEdgeSet);
+  EEPROM.writeUInt(EE_UINT16_FMHIGHEDGESET, HighEdgeSet);
+  EEPROM.writeByte(EE_BYTE_CONTRASTSET, ContrastSet);
+  EEPROM.writeByte(EE_BYTE_STEREOLEVEL, StereoLevel);
+  EEPROM.writeByte(EE_BYTE_BANDFM, bandFM);
+  EEPROM.writeByte(EE_BYTE_BANDAM, bandAM);
+  EEPROM.writeByte(EE_BYTE_HIGHCUTLEVEL, HighCutLevel);
+  EEPROM.writeByte(EE_BYTE_HIGHCUTOFFSET, HighCutOffset);
+  EEPROM.writeByte(EE_BYTE_LEVELOFFSET, LevelOffset);
+  EEPROM.writeByte(EE_BYTE_RTBUFFER, radio.rds.rtbuffer);
+  EEPROM.writeByte(EE_BYTE_EDGEBEEP, audiofeedback);
+  EEPROM.writeByte(EE_BYTE_SOFTMUTEAM, softmuteam);
+  EEPROM.writeByte(EE_BYTE_SOFTMUTEFM, softmutefm);
+  EEPROM.writeByte(EE_BYTE_LANGUAGE, language);
+  EEPROM.writeByte(EE_BYTE_SHOWRDSERRORS, showrdserrors);
+  EEPROM.writeByte(EE_BYTE_LOWLEVELSET, LowLevelSet);
+  EEPROM.writeByte(EE_BYTE_REGION, radio.rds.region);
+  EEPROM.writeByte(EE_BYTE_RDS_UNDERSCORE, radio.underscore);
+  EEPROM.writeByte(EE_BYTE_USBMODE, USBmode);
+  EEPROM.writeByte(EE_BYTE_WIFI, wifi);
+  EEPROM.writeByte(EE_BYTE_SUBNETCLIENT, subnetclient);
+  EEPROM.writeByte(EE_BYTE_SHOWSWMIBAND, showSWMIBand);
+  EEPROM.writeByte(EE_BYTE_RDS_FILTER, radio.rds.filter);
+  EEPROM.writeByte(EE_BYTE_RDS_PIERRORS, radio.rds.pierrors);
+  EEPROM.writeByte(EE_BYTE_USESQUELCH, usesquelch);
+  EEPROM.writeByte(EE_BYTE_PISQUELCH, pisquelch);
+  EEPROM.writeByte(EE_BYTE_FIXEDSQUELCH, fixedsquelch);
+  EEPROM.writeByte(EE_BYTE_SQUELCHLEVEL, squelchlevel);
+  EEPROM.writeByte(EE_BYTE_EONTA, eontaswitch);
+  EEPROM.writeByte(EE_BYTE_SHOWMODULATION, showmodulation);
+  EEPROM.writeByte(EE_BYTE_AM_NB, amnb);
+  EEPROM.writeByte(EE_BYTE_FM_NB, fmnb);

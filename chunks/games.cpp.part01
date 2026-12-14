@@ -1,0 +1,945 @@
+dy, 0x001F);
+}
+
+static void drawStatus() {
+  tft.fillRect(0, 0, 320, FY - 2, BackgroundColor);
+  tftPrint(ALEFT, "SCORE " + String(score), 6, 4, PrimaryColor, PrimaryColorSmooth, 16);
+  for (byte i = 0; i < lives; i++) tft.fillCircle(170 + i * 14, 12, 5, PAC_COLOR);
+  tftPrint(ARIGHT, "LEVEL " + String(level), 314, 4, SecondaryColor, SecondaryColorSmooth, 16);
+  scoreShown = score;
+  livesShown = lives;
+}
+
+static void updateStatus() {
+  if (score != scoreShown) {
+    tftReplace(ALEFT, "SCORE " + String(scoreShown), "SCORE " + String(score), 6, 4, PrimaryColor, PrimaryColorSmooth, BackgroundColor, 16);
+    scoreShown = score;
+  }
+  if (lives != livesShown) {
+    tft.fillRect(160, 2, 80, 20, BackgroundColor);
+    for (byte i = 0; i < lives; i++) tft.fillCircle(170 + i * 14, 12, 5, PAC_COLOR);
+    livesShown = lives;
+  }
+}
+
+static void redrawAll() {
+  tft.fillScreen(BackgroundColor);
+  drawWalls(WALL_COLOR);
+  for (byte cy = 0; cy < ROWS; cy++) {
+    for (byte cx = 0; cx < COLS; cx++) if (grid[cy][cx] == '.' || grid[cy][cx] == 'o' || grid[cy][cx] == '-') drawCell(cx, cy);
+  }
+  if (fruitOn) drawFruit();
+  drawStatus();
+  drawPac();
+  for (byte g = 0; g < 4; g++) drawGhost(g);
+}
+
+// ---------------------------------------------------------------- movers
+static bool aligned(const Mover &m) {
+  return m.x % CELL == 0 && m.y % CELL == 0;
+}
+
+static void moveBy(Mover &m, byte dir, int step) {
+  m.x += DX[dir] * step;
+  m.y += DY[dir] * step;
+  if (m.x < -CELL / 2) m.x += COLS * CELL;        // the tunnel
+  if (m.x >= COLS * CELL - CELL / 2) m.x -= COLS * CELL;
+}
+
+static void placeMovers() {
+  pac.x = 15 * CELL;
+  pac.y = 15 * CELL;
+  pac.dir = LEFT;
+  pacTurn = TURN_NONE;
+  pacStopped = false;
+  mouth = 0;
+  ghost[0].x = 15 * CELL; ghost[0].y = 8 * CELL; ghost[0].dir = LEFT; ghostMode[0] = CHASE;
+  for (byte g = 1; g < 4; g++) {
+    ghost[g].x = (11 + g * 2) * CELL;
+    ghost[g].y = 10 * CELL;
+    ghost[g].dir = UP;
+    ghostMode[g] = HOUSE;
+    ghostLeave[g] = millis() + 2000 + (g - 1) * 3500;
+  }
+  frightUntil = 0;
+  phaseStart = millis();
+  scatter = false;
+}
+
+// Target cell of a ghost, the character of each one
+static void ghostTarget(byte g, int &tx, int &ty) {
+  int pcx = (pac.x + 5) / CELL, pcy = (pac.y + 5) / CELL;
+  byte mode = ghostMode[g];
+  if (mode == EYES || mode == HOUSE) { tx = 15; ty = mode == EYES ? 10 : 8; return; }
+  if (scatter) {
+    static const int8_t cornerX[] = {29, 1, 29, 1}, cornerY[] = {1, 1, 19, 19};
+    tx = cornerX[g]; ty = cornerY[g];
+    return;
+  }
+  switch (g) {
+    case 0: tx = pcx; ty = pcy; break;                                                   // straight at him
+    case 1: tx = pcx + 4 * DX[pac.dir]; ty = pcy + 4 * DY[pac.dir]; break;             // ahead of him
+    case 2: tx = pcx + random(-3, 4); ty = pcy + random(-3, 4); break;                 // roughly at him
+    default:                                                                            // shy: keeps away when close
+      if (abs(pcx - ghost[g].x / CELL) + abs(pcy - ghost[g].y / CELL) > 8) { tx = pcx; ty = pcy; } else { tx = 1; ty = 19; }
+  }
+}
+
+static void steerGhost(byte g) {
+  Mover &m = ghost[g];
+  int cx = m.x / CELL, cy = m.y / CELL;
+  byte mode = ghostMode[g];
+  bool door = mode == EYES || mode == HOUSE;
+  if (mode == EYES && cx == 15 && cy == 10) { ghostMode[g] = HOUSE; ghostLeave[g] = millis() + 1500; mode = HOUSE; }
+  if (mode == HOUSE && cx == 15 && cy == 8) { ghostMode[g] = scatter ? SCATTER : CHASE; mode = ghostMode[g]; m.dir = random(2) ? LEFT : RIGHT; door = false; }
+  int tx, ty;
+  ghostTarget(g, tx, ty);
+  byte back = (m.dir + 2) % 4;
+  long bestDist = -1;
+  byte bestDir = NONE;
+  byte options = 0;
+  for (byte d = 0; d < 4; d++) {
+    if (d == back) continue;
+    if (!passable(cx + DX[d], cy + DY[d], door)) continue;
+    options++;
+    long dx = cx + DX[d] - tx, dy = cy + DY[d] - ty;
+    long dist = dx * dx + dy * dy;
+    if (mode == FRIGHT) dist = random(1000);
+    if (bestDir == NONE || dist < bestDist) { bestDist = dist; bestDir = d; }
+  }
+  if (!options) bestDir = back;
+  m.dir = bestDir;
+}
+
+static void ghostStep(byte g) {
+  Mover &m = ghost[g];
+  byte mode = ghostMode[g];
+  if (mode == HOUSE && millis() < ghostLeave[g]) {  // waiting in the house, facing the door
+    m.dir = UP;
+    return;
+  }
+  byte steps = mode == EYES ? 2 : 1;
+  if (mode == FRIGHT && (tick & 1)) return;
+  if (mode != FRIGHT && mode != EYES && level < 3 && tick % (level == 1 ? 8 : 12) == 0) return;
+  for (byte s = 0; s < steps; s++) {
+    if (aligned(m)) steerGhost(g);
+    moveBy(m, m.dir, 2);
+  }
+}
+
+static void pacStep() {
+  if (aligned(pac)) {
+    int cx = pac.x / CELL, cy = pac.y / CELL;
+    if (pacTurn != TURN_NONE) {
+      byte nd = pacTurn == TURN_LEFT ? (pac.dir + 3) % 4 : (pac.dir + 1) % 4;
+      if (passable(cx + DX[nd], cy + DY[nd], false)) {
+        pac.dir = nd;
+        pacTurn = TURN_NONE;
+      }
+    }
+    pacStopped = !passable(cx + DX[pac.dir], cy + DY[pac.dir], false);
+    char c = grid[cy][cx];
+    if (c == '.' || c == 'o') {
+      grid[cy][cx] = ' ';
+      pelletsLeft--;
+      pelletsEaten++;
+      score = addPoints(score, c == 'o' ? 50 : 10);
+      if (c == 'o') {
+        frightUntil = millis() + max(2000, 7000 - 500 * level);
+        ghostsEaten = 0;
+        for (byte g = 0; g < 4; g++) {
+          if (ghostMode[g] == CHASE || ghostMode[g] == SCATTER) {
+            ghostMode[g] = FRIGHT;
+            ghost[g].dir = (ghost[g].dir + 2) % 4;
+          }
+        }
+        sfxPower();
+      } else {
+        sfxWaka(pelletsEaten & 1);
+      }
+      if (!fruitOn && (pelletsEaten == 70 || pelletsEaten == 170)) {
+        fruitOn = true;
+        fruitUntil = millis() + 9000;
+        drawFruit();
+      }
+    }
+  }
+  if (!pacStopped) {
+    moveBy(pac, pac.dir, 2);
+    mouth = (mouth + 1) % 3;
+  }
+}
+
+// ---------------------------------------------------------------- game
+static void loadLevel() {
+  pelletsLeft = 0;
+  for (byte cy = 0; cy < ROWS; cy++) {
+    for (byte cx = 0; cx < COLS; cx++) {
+      grid[cy][cx] = maze[cy][cx];
+      if (grid[cy][cx] == '.' || grid[cy][cx] == 'o') pelletsLeft++;
+    }
+  }
+  grid[15][15] = ' ';  // where he starts
+  pelletsLeft--;
+  pelletsEaten = 0;
+  fruitOn = false;
+  powerVisible = true;
+}
+
+// The points for a ghost or the fruit, shown a moment where it was
+static void showScoreAt(int x, int y, uint16_t points) {
+  tftPrint(ACENTER, String(points), px(x + 5), py(y - 4), White, tft.alphaBlend(128, White, BackgroundColor), 16);
+  delay(500);
+  restoreRect(x - 18, y - 6, 46, 22, true);
+}
+
+static void die() {
+  sfxDeath();
+  int cx = px(pac.x + 4), cy = py(pac.y + 4);
+  for (int r = 5; r >= 0; r--) {
+    tft.fillCircle(cx, cy, 5, BackgroundColor);
+    if (r) tft.fillCircle(cx, cy, r, PAC_COLOR);
+    delay(90);
+  }
+  delay(300);
+  lives--;
+  updateStatus();
+}
+
+// One life; returns 0 when caught, 1 when the maze is empty, 2 for MODE
+static byte play() {
+  placeMovers();
+  redrawAll();
+  tick = 0;
+  uint32_t next = millis();
+  rotary = 0;
+  for (;;) {
+    if (rotary) {
+      pacTurn = rotary < 0 ? TURN_RIGHT : TURN_LEFT;
+      rotary = 0;
+    }
+    if (pressed(knobPin)) {  // turns round at once
+      pac.dir = (pac.dir + 2) % 4;
+      pacTurn = TURN_NONE;
+      pacStopped = false;
+    }
+    if (pressed(modePin)) return 2;
+    if (pressed(bandPin)) {
+      sfx(30, 600);
+      uint32_t pausedAt = millis();
+      box("PAUSED", "Push BAND or the knob", "to go on");
+      while (!pressed(bandPin) && !pressed(knobPin)) {
+        if (pressed(modePin)) return 2;
+        delay(10);
+      }
+      uint32_t paused = millis() - pausedAt;  // the clocks of the game stood still meanwhile
+      if (frightUntil) frightUntil += paused;
+      if (fruitOn) fruitUntil += paused;
+      phaseStart += paused;
+      for (byte g = 0; g < 4; g++) ghostLeave[g] += paused;
+      redrawAll();
+      rotary = 0;
+      next = millis();
+    }
+    if (millis() < next) {
+      delay(1);
+      continue;
+    }
+    next = millis() + 30;  // from now: a popup or a sound must not be caught up on
+    tick++;
+
+    // Timed things: the fright, the fruit, the scatter and chase phases, blinking pellets
+    if (frightUntil && millis() >= frightUntil) {
+      frightUntil = 0;
+      for (byte g = 0; g < 4; g++) if (ghostMode[g] == FRIGHT) ghostMode[g] = scatter ? SCATTER : CHASE;
+    }
+    if (fruitOn && millis() >= fruitUntil) {
+      fruitOn = false;
+      drawCell(15, 12);
+    }
+    if (millis() - phaseStart > (scatter ? 7000UL : 20000UL)) {
+      scatter = !scatter;
+      phaseStart = millis();
+      for (byte g = 0; g < 4; g++) {
+        if (ghostMode[g] == CHASE || ghostMode[g] == SCATTER) {
+          ghostMode[g] = scatter ? SCATTER : CHASE;
+          ghost[g].dir = (ghost[g].dir + 2) % 4;
+        }
+      }
+    }
+    if (tick % 10 == 0) {
+      powerVisible = !powerVisible;
+      for (byte cy = 0; cy < ROWS; cy++) for (byte cx = 0; cx < COLS; cx++) if (grid[cy][cx] == 'o') drawCell(cx, cy);
+    }
+
+    // Move everything: wipe, step, redraw
+    int oldPx = pac.x, oldPy = pac.y;
+    int oldGx[4], oldGy[4];
+    for (byte g = 0; g < 4; g++) { oldGx[g] = ghost[g].x; oldGy[g] = ghost[g].y; }
+    pacStep();
+    for (byte g = 0; g < 4; g++) ghostStep(g);
+    restoreArea(oldPx, oldPy);
+    for (byte g = 0; g < 4; g++) restoreArea(oldGx[g], oldGy[g]);
+
+    // Fruit and ghosts
+    if (fruitOn && abs(pac.x - 15 * CELL) < 6 && abs(pac.y - 12 * CELL) < 6) {
+      static const uint16_t fruitPoints[] = {100, 300, 500, 700};
+      uint16_t points = fruitPoints[min(level - 1, 3)];
+      score = addPoints(score, points);
+      fruitOn = false;
+      sfxFruit();
+      drawCell(15, 12);
+      showScoreAt(15 * CELL, 12 * CELL, points);
+      next = millis();
+    }
+    for (byte g = 0; g < 4; g++) {
+      if (abs(pac.x - ghost[g].x) >= 7 || abs(pac.y - ghost[g].y) >= 7) continue;
+      if (ghostMode[g] == FRIGHT) {
+        uint16_t points = 200 << ghostsEaten;
+        if (ghostsEaten < 3) ghostsEaten++;
+        score = addPoints(score, points);
+        ghostMode[g] = EYES;
+        sfxGhost();
+        showScoreAt(ghost[g].x, ghost[g].y, points);
+        next = millis();
+      } else if (ghostMode[g] != EYES && ghostMode[g] != HOUSE) {
+        for (byte h = 0; h < 4; h++) if (h != g) restoreArea(ghost[h].x, ghost[h].y);
+        drawPac();
+        die();
+        return 0;
+      }
+    }
+    drawPac();
+    for (byte g = 0; g < 4; g++) drawGhost(g);
+    updateStatus();
+    if (!pelletsLeft) return 1;
+  }
+}
+
+static void levelClear() {
+  sfxLevel();
+  for (byte n = 0; n < 3; n++) {
+    drawWalls(White);
+    delay(150);
+    drawWalls(WALL_COLOR);
+    delay(150);
+  }
+}
+
+static bool startScreen() {
+  tft.fillScreen(BackgroundColor);
+  tft.drawRect(7, 7, 306, 226, WALL_COLOR);
+  tft.drawRect(9, 9, 302, 222, frameInner);
+  tftPrint(ACENTER, "TEFMAN", 160, 22, PAC_COLOR, smoothOf(PAC_COLOR), 28);
+  tftPrint(ACENTER, "HALL OF FAME", 160, 56, SecondaryColor, SecondaryColorSmooth, 16);
+  tefmanFame.draw(104, 76, 16);
+  tftPrint(ACENTER, "Turn: left or right   Push: turn round", 160, 160, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ACENTER, "BAND: pause   Knob: start   MODE: back", 160, 178, ActiveColor, ActiveColorSmooth, 16);
+  // A parade along the bottom
+  pac.x = 60; pac.y = 180; pac.dir = RIGHT; mouth = 2; pacStopped = false;
+  drawPac();
+  for (byte g = 0; g < 4; g++) {
+    ghost[g].x = 90 + g * 20; ghost[g].y = 180; ghost[g].dir = RIGHT; ghostMode[g] = CHASE;
+    drawGhost(g);
+  }
+  for (byte i = 0; i < 6; i++) tft.fillRect(px(190 + i * 12), py(184), 2, 2, PELLET_COLOR);
+  return waitForKnob();
+}
+
+static void run() {
+  if (!startScreen()) return;
+  for (;;) {
+    score = 0;
+    lives = 3;
+    level = 1;
+    loadLevel();
+    sfxStart();
+    bool leave = false;
+    for (;;) {
+      byte result = play();
+      if (result == 2) { leave = true; break; }
+      if (result == 1) {
+        levelClear();
+        level++;
+        loadLevel();
+        continue;
+      }
+      if (!lives) break;
+    }
+    if (leave) break;
+    int rank = tefmanFame.enter(score);
+    if (rank >= 0) box("GAME OVER", "Score " + String(score) + ", place " + String(rank + 1), "Push the knob to play again");
+    else box("GAME OVER", "Score " + String(score), "Push the knob to play again");
+    if (!waitForKnob()) break;
+  }
+}
+
+}  // namespace tefman
+
+// ============================================================================ invaders
+namespace invaders {
+
+// Eleven by five invaders march across the screen above four shields; the cannon at the
+// bottom follows the knob, a push fires. Sprites are 12 x 8 bits, pushed through a small
+// sprite buffer so a whole step of the formation stays quick.
+static const byte INV_COLS = 11, INV_ROWS = 5, SW = 12, SH = 8;
+static const int COL_PITCH = 16, ROW_PITCH = 14;
+static const int CANNON_Y = 222, SHIELD_Y = 190, TOP = 22;
+static const byte MAX_SHOTS = 3;
+
+static const uint16_t sprites[3][2][SH] = {
+  {{0x060, 0x0F0, 0x1F8, 0x36C, 0x3FC, 0x090, 0x168, 0x294}, {0x060, 0x0F0, 0x1F8, 0x36C, 0x3FC, 0x168, 0x204, 0x108}},  // squid
+  {{0x204, 0x108, 0x3FC, 0x6F6, 0xFFF, 0xBFD, 0xA05, 0x090}, {0x204, 0x108, 0x3FC, 0x6F6, 0xFFF, 0x3FC, 0x402, 0x801}},  // crab
+  {{0x0F0, 0x7FE, 0xFFF, 0xE67, 0xFFF, 0x39C, 0x666, 0x30C}, {0x0F0, 0x7FE, 0xFFF, 0xE67, 0xFFF, 0x198, 0x36C, 0xC03}}   // octopus
+};
+static const uint16_t cannonSprite[SH] = {0x060, 0x0F0, 0x0F0, 0x7FE, 0xFFF, 0xFFF, 0xFFF, 0xFFF};
+static const uint16_t burstSprite[SH] = {0x488, 0x251, 0x102, 0x804, 0x102, 0x251, 0x488, 0x000};
+static const uint16_t shieldShape[8] = {0x1FC, 0x3FE, 0x7FF, 0x7FF, 0x7FF, 0x7FF, 0x78F, 0x707};
+static const uint16_t invColor[3] = {0x07FF, 0xFFE0, 0x07E0}, CANNON_COLOR = 0x07E0, SHIELD_COLOR = 0x07E0, UFO_COLOR = 0xF81F;
+
+static TFT_eSprite spr = TFT_eSprite(&tft);
+static bool alive[INV_ROWS][INV_COLS];
+static int formX, formY, formDir;
+static byte frame, aliveCount, level, lives;
+static uint32_t stepAt, stepInterval, shotAt, ufoAt, ufoSoundAt, burstUntil;
+static int cannonX, shotX, shotY, burstX, burstY, burstW, burstH;
+static bool shotOn;
+static struct { int x, y; bool on; } bombs[MAX_SHOTS];
+static int ufoX, ufoDir;
+static bool ufoOn;
+static uint16_t shields[4][8];
+static uint16_t score, scoreShown;
+static byte livesShown, bass;
+
+static void sfxShot()    { sfx(15, 1800); sfx(10, 1200); }
+static void sfxKill()    { sfx(20, 700); sfx(20, 400); }
+static void sfxUfo()     { sfx(6, 900); }
+static void sfxUfoHit()  { sfx(30, 1500); sfx(30, 1900); sfx(30, 2300); }
+static void sfxDeath()   { for (uint16_t hz = 500; hz >= 100; hz -= 50) sfx(35, hz); }
+static void sfxLevel()   { sfx(40, 1047); sfx(40, 1319); sfx(40, 1568); sfx(80, 2093); }
+static void sfxStart()   { sfx(40, 523); sfx(40, 659); sfx(60, 784); }
+
+// ---------------------------------------------------------------- drawing
+static void drawSprite(int x, int y, const uint16_t *rows, uint16_t color) {
+  spr.fillSprite(BackgroundColor);
+  for (byte r = 0; r < SH; r++) {
+    for (byte c = 0; c < SW; c++) if ((rows[r] >> (SW - 1 - c)) & 1) spr.drawPixel(c, r, color);
+  }
+  spr.pushSprite(x, y);
+}
+
+static void eraseSprite(int x, int y) {
+  tft.fillRect(x, y, SW, SH, BackgroundColor);
+}
+
+static int invX(byte c) { return formX + c * COL_PITCH; }
+static int invY(byte r) { return formY + r * ROW_PITCH; }
+static byte invType(byte r) { return r == 0 ? 0 : r < 3 ? 1 : 2; }
+
+static void drawInvaders() {
+  for (byte r = 0; r < INV_ROWS; r++) {
+    for (byte c = 0; c < INV_COLS; c++) if (alive[r][c]) drawSprite(invX(c), invY(r), sprites[invType(r)][frame], invColor[invType(r)]);
+  }
+}
+
+static void drawShieldBlock(byte s, byte r, byte c) {
+  int x = 44 + s * 72 + c * 2, y = SHIELD_Y + r * 2;
+  tft.fillRect(x, y, 2, 2, (shields[s][r] >> (10 - c)) & 1 ? SHIELD_COLOR : BackgroundColor);
+}
+
+static void drawShields() {
+  for (byte s = 0; s < 4; s++) for (byte r = 0; r < 8; r++) for (byte c = 0; c < 11; c++) drawShieldBlock(s, r, c);
+}
+
+static void drawCannon() {
+  drawSprite(cannonX, CANNON_Y, cannonSprite, CANNON_COLOR);
+}
+
+static void drawUfoAt(int x, int y) {
+  tft.fillRoundRect(x, y + 2, 16, 5, 2, UFO_COLOR);
+  tft.fillRoundRect(x + 4, y, 8, 4, 2, UFO_COLOR);
+  tft.drawPixel(x + 3, y + 4, BackgroundColor);
+  tft.drawPixel(x + 8, y + 4, BackgroundColor);
+  tft.drawPixel(x + 13, y + 4, BackgroundColor);
+}
+
+static void drawUfo(bool on) {
+  if (on) drawUfoAt(ufoX, TOP); else tft.fillRect(ufoX, TOP, 16, 7, BackgroundColor);
+}
+
+static void drawStatus() {
+  tft.fillRect(0, 0, 320, 20, BackgroundColor);
+  tftPrint(ALEFT, "SCORE " + String(score), 6, 2, PrimaryColor, PrimaryColorSmooth, 16);
+  for (byte i = 0; i < lives; i++) drawSprite(160 + i * 16, 6, cannonSprite, CANNON_COLOR);
+  tftPrint(ARIGHT, "LEVEL " + String(level), 314, 2, SecondaryColor, SecondaryColorSmooth, 16);
+  tft.drawFastHLine(0, 20, 320, FrameColor);
+  scoreShown = score;
+  livesShown = lives;
+}
+
+static void updateStatus() {
+  if (score != scoreShown) {
+    tftReplace(ALEFT, "SCORE " + String(scoreShown), "SCORE " + String(score), 6, 2, PrimaryColor, PrimaryColorSmooth, BackgroundColor, 16);
+    scoreShown = score;
+  }
+  if (lives != livesShown) {
+    tft.fillRect(156, 2, 64, 16, BackgroundColor);
+    for (byte i = 0; i < lives; i++) drawSprite(160 + i * 16, 6, cannonSprite, CANNON_COLOR);
+    livesShown = lives;
+  }
+}
+
+static void redrawAll() {
+  tft.fillScreen(BackgroundColor);
+  drawStatus();
+  drawInvaders();
+  drawShields();
+  drawCannon();
+  tft.drawFastHLine(0, 236, 320, FrameColor);
+  if (ufoOn) drawUfo(true);
+}
+
+// ---------------------------------------------------------------- game
+static void setStepInterval() {
+  stepInterval = 40 + aliveCount * 12;
+}
+
+static void newFormation() {
+  for (byte r = 0; r < INV_ROWS; r++) for (byte c = 0; c < INV_COLS; c++) alive[r][c] = true;
+  aliveCount = INV_ROWS * INV_COLS;
+  formX = 20;
+  formY = 36 + min((int)level - 1, 5) * 8;
+  formDir = 1;
+  frame = 0;
+  setStepInterval();
+  shotOn = false;
+  for (byte i = 0; i < MAX_SHOTS; i++) bombs[i].on = false;
+  ufoOn = false;
+  burstUntil = 0;
+  stepAt = millis() + 500;
+  shotAt = millis() + 1500;
+  ufoAt = millis() + 15000 + random(10000);
+}
+
+static void newShields() {
+  for (byte s = 0; s < 4; s++) for (byte r = 0; r < 8; r++) shields[s][r] = shieldShape[r];
+}
+
+// A projectile of 2 px wide against the shields, over the h pixel rows it just moved
+// through: true when it hit a block, and the shield crumbles a little around it
+static bool hitShield(int x, int y, int h) {
+  for (byte s = 0; s < 4; s++) {
+    int sx = 44 + s * 72;
+    if (x + 1 < sx || x >= sx + 22 || y + h <= SHIELD_Y || y >= SHIELD_Y + 16) continue;
+    for (int yy = y; yy < y + h; yy++) {
+      for (int xx = x; xx <= x + 1; xx++) {
+        if (xx < sx || xx >= sx + 22 || yy < SHIELD_Y || yy >= SHIELD_Y + 16) continue;
+        byte c = (xx - sx) / 2, r = (yy - SHIELD_Y) / 2;
+        if (!((shields[s][r] >> (10 - c)) & 1)) continue;
+        for (int dr = -1; dr <= 1; dr++) {
+          for (int dc = -1; dc <= 1; dc++) {
+            int rr = r + dr, cc = c + dc;
+            if (rr < 0 || rr > 7 || cc < 0 || cc > 10 || (dr && dc && random(2))) continue;
+            shields[s][rr] &= ~(1 << (10 - cc));
+            drawShieldBlock(s, rr, cc);
+          }
+        }
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+static void wipeBurst() {
+  if (burstUntil) tft.fillRect(burstX, burstY, burstW, burstH, BackgroundColor);
+  burstUntil = 0;
+}
+
+static void burst(int x, int y) {
+  wipeBurst();
+  burstX = x;
+  burstY = y;
+  burstW = SW;
+  burstH = SH;
+  burstUntil = millis() + 120;
+  drawSprite(x, y, burstSprite, White);
+}
+
+static void stepInvaders() {
+  // The lowest and highest alive columns decide when the formation turns
+  int lo = INV_COLS, hi = -1;
+  for (byte r = 0; r < INV_ROWS; r++) {
+    for (byte c = 0; c < INV_COLS; c++) {
+      if (!alive[r][c]) continue;
+      if (c < lo) lo = c;
+      if (c > hi) hi = c;
+    }
+  }
+  for (byte r = 0; r < INV_ROWS; r++) for (byte c = 0; c < INV_COLS; c++) if (alive[r][c]) eraseSprite(invX(c), invY(r));
+  int nextX = formX + formDir * 4;
+  if (nextX + lo * COL_PITCH < 4 || nextX + hi * COL_PITCH + SW > 316) {
+    formDir = -formDir;
+    formY += 8;
+  } else {
+    formX = nextX;
+  }
+  frame ^= 1;
+  drawInvaders();
+  static const uint16_t notes[] = {110, 98, 87, 78};
+  sfx(aliveCount > 20 ? 25 : 15, notes[bass]);
+  bass = (bass + 1) & 3;
+}
+
+static void fireBomb() {
+  byte tries = 0;
+  while (tries++ < 10) {
+    byte c = random(INV_COLS);
+    for (int r = INV_ROWS - 1; r >= 0; r--) {
+      if (!alive[r][c]) continue;
+      for (byte i = 0; i < MAX_SHOTS; i++) {
+        if (bombs[i].on) continue;
+        bombs[i].on = true;
+        bombs[i].x = invX(c) + 5;
+        bombs[i].y = invY(r) + SH;
+        return;
+      }
+      return;
+    }
+  }
+}
+
+static void loseLife() {
+  sfxDeath();
+  for (byte n = 0; n < 4; n++) {
+    drawSprite(cannonX, CANNON_Y, burstSprite, n & 1 ? 0xF800 : White);
+    delay(120);
+  }
+  eraseSprite(cannonX, CANNON_Y);
+  lives--;
+  updateStatus();
+  for (byte i = 0; i < MAX_SHOTS; i++) {
+    if (bombs[i].on) tft.fillRect(bombs[i].x, bombs[i].y, 2, 6, BackgroundColor);
+    bombs[i].on = false;
+  }
+  if (shotOn) tft.fillRect(shotX, shotY, 2, 6, BackgroundColor);
+  shotOn = false;
+  delay(600);
+}
+
+// After a pause or a lost life the game clocks start afresh instead of catching up
+static void restartClocks() {
+  stepAt = millis() + stepInterval;
+  shotAt = millis() + 800;
+  if (ufoAt < millis()) ufoAt = millis() + 3000;
+}
+
+// One wave; 0 = cannon lost (lives left), 1 = wave cleared, 2 = MODE, 3 = invaded
+static byte play() {
+  cannonX = 154;
+  redrawAll();
+  restartClocks();
+  rotary = 0;
+  uint32_t next = millis();
+  bool knobWasDown = true;
+  for (;;) {
+    if (pressed(modePin)) return 2;
+    if (pressed(bandPin)) {
+      sfx(30, 600);
+      box("PAUSED", "Push BAND or the knob", "to go on");
+      while (!pressed(bandPin) && !pressed(knobPin)) {
+        if (pressed(modePin)) return 2;
+        delay(10);
+      }
+      redrawAll();
+      restartClocks();
+      rotary = 0;
+      next = millis();
+      knobWasDown = true;
+    }
+    if (millis() < next) {
+      delay(1);
+      continue;
+    }
+    next = millis() + 20;
+
+    // The cannon
+    if (rotary) {
+      int nx = constrain(cannonX + (rotary < 0 ? 6 : -6), 2, 306);
+      rotary = 0;
+      if (nx != cannonX) {
+        eraseSprite(cannonX, CANNON_Y);
+        cannonX = nx;
+        drawCannon();
+      }
+    }
+    bool knobDown = digitalRead(knobPin) == LOW;
+    if (knobDown && !knobWasDown && !shotOn) {
+      shotOn = true;
+      shotX = cannonX + 5;
+      shotY = CANNON_Y - 6;
+      sfxShot();
+    }
+    knobWasDown = knobDown;
+
+    // The shot
+    if (shotOn) {
+      tft.fillRect(shotX, shotY, 2, 6, BackgroundColor);
+      shotY -= 6;
+      bool gone = shotY < TOP;
+      if (!gone && hitShield(shotX, shotY, 6)) gone = true;
+      if (!gone && ufoOn && shotY <= TOP + 7 && shotX >= ufoX - 1 && shotX < ufoX + 17) {
+        uint16_t points = 50 * (1 + random(6));
+        score = addPoints(score, points);
+        drawUfo(false);
+        ufoOn = false;
+        sfxUfoHit();
+        wipeBurst();
+        tftPrint(ACENTER, String(points), ufoX + 8, TOP, White, smoothOf(White), 16);
+        burstX = ufoX - 8;  // the number goes with the burst wipe
+        burstY = TOP;
+        burstW = 32;
+        burstH = 16;
+        burstUntil = millis() + 400;
+        gone = true;
+      }
+      if (!gone) {
+        for (byte r = 0; r < INV_ROWS && !gone; r++) {
+          for (byte c = 0; c < INV_COLS; c++) {
+            if (!alive[r][c]) continue;
+            int ix = invX(c), iy = invY(r);
+            if (shotX + 1 < ix || shotX > ix + SW - 1 || shotY + 5 < iy || shotY > iy + SH - 1) continue;
+            alive[r][c] = false;
+            aliveCount--;
+            setStepInterval();
+            score = addPoints(score, (3 - invType(r)) * 10);
+            eraseSprite(ix, iy);
+            burst(ix, iy);
+            sfxKill();
+            gone = true;
+            break;
+          }
+        }
+      }
+      if (!gone) {
+        for (byte i = 0; i < MAX_SHOTS; i++) {  // shot meets bomb: both go
+          if (!bombs[i].on || abs(bombs[i].x - shotX) > 2 || abs(bombs[i].y - shotY) > 6) continue;
+          tft.fillRect(bombs[i].x, bombs[i].y, 2, 6, BackgroundColor);
+          bombs[i].on = false;
+          gone = true;
+        }
+      }
+      if (gone) shotOn = false; else tft.fillRect(shotX, shotY, 2, 6, White);
+    }
+
+    // The bombs
+    for (byte i = 0; i < MAX_SHOTS; i++) {
+      if (!bombs[i].on) continue;
+      tft.fillRect(bombs[i].x, bombs[i].y, 2, 6, BackgroundColor);
+      bombs[i].y += 3;
+      bool gone = bombs[i].y > 230 || hitShield(bombs[i].x, bombs[i].y + 3, 3);
+      if (!gone && bombs[i].y + 5 >= CANNON_Y && bombs[i].x >= cannonX - 1 && bombs[i].x < cannonX + SW) {
+        loseLife();
+        return 0;
+      }
+      if (gone) bombs[i].on = false; else tft.fillRect(bombs[i].x, bombs[i].y, 2, 6, 0xFBE0);
+    }
+    if (millis() >= shotAt) {
+      fireBomb();
+      shotAt = millis() + 400 + random(900) - min(level * 60, 300);
+    }
+
+    // The formation
+    if (millis() >= stepAt) {
+      stepInvaders();
+      stepAt = millis() + stepInterval;
+      for (byte r = 0; r < INV_ROWS; r++) {
+        for (byte c = 0; c < INV_COLS; c++) if (alive[r][c] && invY(r) + SH >= SHIELD_Y + 16) return 3;
+      }
+      if (!aliveCount) return 1;
+    }
+
+    // The ufo
+    if (ufoOn) {
+      if (millis() - ufoSoundAt >= 150) {  // the warble
+        sfxUfo();
+        ufoSoundAt = millis();
+      }
+      drawUfo(false);
+      ufoX += ufoDir * 2;
+      if (ufoX < -16 || ufoX > 320) ufoOn = false; else drawUfo(true);
+    } else if (millis() >= ufoAt && aliveCount > 8) {
+      ufoOn = true;
+      ufoDir = random(2) ? 1 : -1;
+      ufoX = ufoDir > 0 ? -16 : 320;
+      ufoAt = millis() + 20000 + random(15000);
+    }
+
+    if (burstUntil && millis() >= burstUntil) wipeBurst();
+    updateStatus();
+  }
+}
+
+static bool startScreen() {
+  tft.fillScreen(BackgroundColor);
+  tft.drawRect(7, 7, 306, 226, FrameColor);
+  tft.drawRect(9, 9, 302, 222, frameInner);
+  tftPrint(ACENTER, "SPACE INVADERS", 160, 22, PrimaryColor, PrimaryColorSmooth, 28);
+  tftPrint(ACENTER, "HALL OF FAME", 160, 56, SecondaryColor, SecondaryColorSmooth, 16);
+  invadersFame.draw(104, 76, 16);
+  tftPrint(ACENTER, "Turn: move   Push: fire   BAND: pause", 160, 160, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ACENTER, "Knob: start   MODE: back", 160, 178, ActiveColor, ActiveColorSmooth, 16);
+  for (byte t = 0; t < 3; t++) {
+    drawSprite(100 + t * 40, 204, sprites[t][0], invColor[t]);
+    tftPrint(ALEFT, String((3 - t) * 10), 116 + t * 40, 202, ActiveColor, ActiveColorSmooth, 16);
+  }
+  drawUfoAt(40, 204);
+  tftPrint(ALEFT, "?", 60, 202, ActiveColor, ActiveColorSmooth, 16);
+  drawSprite(240, 204, cannonSprite, CANNON_COLOR);
+  return waitForKnob();
+}
+
+static void run() {
+  spr.setColorDepth(16);
+  spr.createSprite(SW, SH);
+  if (startScreen()) {
+    for (;;) {
+      score = 0;
+      lives = 3;
+      level = 1;
+      newShields();
+      newFormation();
+      sfxStart();
+      bool leave = false;
+      for (;;) {
+        byte result = play();
+        if (result == 2) { leave = true; break; }
+        if (result == 1) {
+          sfxLevel();
+          delay(800);
+          level++;
+          newShields();
+          newFormation();
+        } else if (result == 3) {
+          lives = 0;
+          updateStatus();
+        }
+        if (!lives) break;  // after a lost life the wave simply goes on
+      }
+      if (leave) break;
+      int rank = invadersFame.enter(score);
+      if (rank >= 0) box("GAME OVER", "Score " + String(score) + ", place " + String(rank + 1), "Push the knob to play again");
+      else box("GAME OVER", "Score " + String(score), "Push the knob to play again");
+      if (!waitForKnob()) break;
+    }
+  }
+  spr.deleteSprite();
+}
+
+}  // namespace invaders
+
+// ============================================================================ menu
+// Four cards to choose from; the knob moves, a push starts, MODE goes back to the radio
+static void drawBits(int x, int y, const uint16_t *rows, byte width, byte height, byte scale, uint16_t color) {
+  for (byte r = 0; r < height; r++) {
+    for (byte c = 0; c < width; c++) if ((rows[r] >> (width - 1 - c)) & 1) tft.fillRect(x + c * scale, y + r * scale, scale, scale, color);
+  }
+}
+
+static void drawCard(byte i, bool selected) {
+  int x = 28 + (i & 1) * 140, y = 42 + (i >> 1) * 88;
+  tft.fillRoundRect(x, y, 124, 80, 8, BackgroundColor);
+  tft.drawRoundRect(x, y, 124, 80, 8, selected ? PrimaryColor : FrameColor);
+  tft.drawRoundRect(x + 1, y + 1, 122, 78, 7, selected ? PrimaryColor : frameInner);
+  const char *name;
+  uint16_t best;
+  switch (i) {
+    case 0: {  // a little snake with an apple
+      static const int8_t sx[] = {0, 1, 2, 2, 2, 3}, sy[] = {2, 2, 2, 1, 0, 0};
+      for (byte k = 0; k < 6; k++) tft.fillRoundRect(x + 10 + sx[k] * 8, y + 44 + sy[k] * 8, 8, 8, 2, k == 5 ? PrimaryColor : (k & 1 ? SecondaryColor : tft.alphaBlend(170, SecondaryColor, BackgroundColor)));
+      tft.fillCircle(x + 10 + 5 * 8 + 4, y + 44 + 4, 3, SignificantColor);
+      name = "SNAKE";
+      best = snakeFame.entry[0].score;
+    } break;
+    case 1: {  // a T and an L
+      static const int8_t tx[] = {0, 1, 2, 1}, ty[] = {0, 0, 0, 1};
+      for (byte k = 0; k < 4; k++) bevel(x + 10 + tx[k] * 9, y + 44 + ty[k] * 9, 9, tetris::colors[2]);
+      static const int8_t lx[] = {4, 4, 4, 5}, ly[] = {0, 1, 2, 2};
+      for (byte k = 0; k < 4; k++) bevel(x + 10 + lx[k] * 9, y + 42 + ly[k] * 9, 9, tetris::colors[6]);
+      name = "TETRIS";
+      best = tetrisFame.entry[0].score;
+    } break;
+    case 2: {  // TEFman chasing a pellet, a ghost behind him
+      tft.fillCircle(x + 18, y + 56, 8, tefman::PAC_COLOR);
+      tft.fillTriangle(x + 18, y + 56, x + 28, y + 50, x + 28, y + 62, BackgroundColor);
+      tft.fillRect(x + 34, y + 55, 3, 3, tefman::PELLET_COLOR);
+      tft.fillCircle(x + 48, y + 54, 7, tefman::ghostColor[0]);
+      tft.fillRect(x + 41, y + 54, 15, 8, tefman::ghostColor[0]);
+      tft.fillRect(x + 44, y + 51, 3, 3, White);
+      tft.fillRect(x + 50, y + 51, 3, 3, White);
+      name = "TEFMAN";
+      best = tefmanFame.entry[0].score;
+    } break;
+    default: {  // a crab and the cannon
+      drawBits(x + 8, y + 44, invaders::sprites[1][0], 12, 8, 2, invaders::invColor[1]);
+      drawBits(x + 36, y + 56, invaders::cannonSprite, 12, 8, 1, invaders::CANNON_COLOR);
+      name = "INVADERS";
+      best = invadersFame.entry[0].score;
+    }
+  }
+  tftPrint(ACENTER, name, x + 62, y + 6, PrimaryColor, PrimaryColorSmooth, 28);
+  tftPrint(ALEFT, "BEST", x + 64, y + 42, ActiveColor, ActiveColorSmooth, 16);
+  tftPrint(ALEFT, String(best), x + 64, y + 58, PrimaryColor, PrimaryColorSmooth, 16);
+}
+
+static void drawMenu(byte sel) {
+  tft.fillScreen(BackgroundColor);
+  tftPrint(ACENTER, "GAMES", 160, 6, PrimaryColor, PrimaryColorSmooth, 28);
+  for (byte i = 0; i < 4; i++) drawCard(i, sel == i);
+  tftPrint(ACENTER, "Turn: choose   Push: play   MODE: back", 160, 220, ActiveColor, ActiveColorSmooth, 16);
+}
+
+void GamesMenu(byte knob, byte mode, byte bw, byte bandbtn) {
+  knobPin = knob;
+  modePin = mode;
+  bwPin = bw;
+  bandPin = bandbtn;
+  morseStop();
+  randomSeed(micros());
+  frameInner = tft.alphaBlend(90, FrameColor, BackgroundColor);
+  snakeFame.load();
+  tetrisFame.load();
+  tefmanFame.load();
+  invadersFame.load();
+  byte sel = 0;
+  drawMenu(sel);
+  bool modeHeld = digitalRead(modePin) == LOW;  // still held from the long press that opened the menu
+  rotary = 0;
+  for (;;) {
+    if (modeHeld) {
+      if (digitalRead(modePin) == HIGH) modeHeld = false;
+    } else if (pressed(modePin)) {
+      break;
+    }
+    if (rotary) {
+      byte old = sel;
+      sel = (sel + (rotary < 0 ? 1 : 3)) % 4;
+      rotary = 0;
+      sfx(12, 1200);
+      drawCard(old, false);
+      drawCard(sel, true);
+    }
+    if (pressed(knobPin)) {
+      switch (sel) {
+        case 0: snake::run(); break;
+        case 1: tetris::run(); break;
+        case 2: tefman::run(); break;
+        default: invaders::run(); break;
+      }
+      drawMenu(sel);
+      rotary = 0;
+    }
+    delay(5);
+  }
+  rotary = 0;
+}

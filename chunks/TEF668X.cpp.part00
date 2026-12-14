@@ -1,0 +1,1039 @@
+#include "TEF668X.h"
+bool psDynKnown(uint16_t pi);                // SverTEF MOD 1.5: dynamic PS stations by PI
+void psDynRemember(uint16_t pi);
+bool extrasCtAllowed();                       // SverTEF: honour "Wi-Fi only" / "never" at CT reception
+#include <Arduino.h>
+#include <TimeLib.h>
+#include "constants.h"
+#include "usa_stations.h"
+
+unsigned long rdstimer = 0;
+unsigned long bitStartTime = 0;
+
+RdsPiBuffer::RdsPiBuffer()
+{
+    this->clear();
+}
+
+RdsPiBuffer::State
+RdsPiBuffer::add(uint16_t value,
+                 bool     error)
+{
+    this->pos = (this->pos + 1) % BUFF_SIZE;
+    this->buff[this->pos] = value;
+
+    const uint8_t errorPos = this->pos / 8;
+    const uint8_t errorBitPos = this->pos % 8;
+
+    if (error)
+    {
+        this->errorBuff[errorPos] |= (1 << errorBitPos);
+    }
+    else
+    {
+        this->errorBuff[errorPos] &= ~(1 << errorBitPos);
+    }
+
+    if (this->fill < BUFF_SIZE)
+    {
+        this->fill++;
+    }
+
+    return this->getState(value);
+}
+
+void
+RdsPiBuffer::clear()
+{
+    this->fill = 0;
+    this->pos = (uint8_t)-1;
+}
+
+RdsPiBuffer::State
+RdsPiBuffer::getState(uint16_t value)
+{
+    uint8_t count = 0;
+    uint8_t correctCount = 0;
+
+    for (uint8_t i = 0; i < this->fill; i++)
+    {
+        if (this->buff[i] == value)
+        {
+            count++;
+            if ((this->errorBuff[i / 8] & (1 << (i % 8))) == 0)
+            {
+                correctCount++;
+            }
+        }
+    }
+
+    if (correctCount >= 2)
+    {
+        return STATE_CORRECT;
+    }
+    else if (count >= 2 && correctCount)
+    {
+        return STATE_VERY_LIKELY;
+    }
+    else if (count >= 3)
+    {
+        return STATE_LIKELY;
+    }
+    else if (count == 2 || correctCount)
+    {
+        return STATE_UNLIKELY;
+    }
+
+    return STATE_INVALID;
+}
+
+static constexpr float RDS_DATA_RATE = 1187.5; /* bps */
+static constexpr uint8_t RDS_GROUP_SIZE = 104; /* b */
+static constexpr uint8_t RDS_BLOCK_DURATION = (RDS_GROUP_SIZE / RDS_DATA_RATE * 1000 / 4) + 1;
+
+RdsGroupBuffer::RdsGroupBuffer()
+{
+    this->clear();
+}
+
+void
+RdsGroupBuffer::set(Block    blockId,
+                    uint16_t value,
+                    uint8_t  error)
+{
+    if ((millis() - this->lastClear) < RDS_BLOCK_DURATION)
+    {
+        /* Ignore block from previous sync */
+        return;
+    }
+
+    for (Block i = BLOCK_A; i < blockId; i = (Block)(i + 1))
+    {
+        if ((millis() - lastBlockTime[i]) > (blockId + 1 - i) * RDS_BLOCK_DURATION)
+        {
+            /* Invalidate previous blocks, if timeout is reached */
+            this->invalidate(i);
+        }
+    }
+
+    this->rdsData[blockId] = value;
+    this->rdsError &= ~(0b11 << (6 - 2 * blockId));
+    this->rdsError |= error << (6 - 2 * blockId);
+
+    for (Block i = (Block)(blockId + 1); i <= BLOCK_D; i = (Block)(i + 1))
+    {
+        /* Invalidate next blocks */
+        this->invalidate(i);
+    }
+
+    this->lastBlock = blockId;
+    this->lastBlockTime[blockId] = millis();
+}
+
+bool
+RdsGroupBuffer::get(uint16_t **outData,
+                    uint8_t   *outStatus)
+{
+    if (lastBlock == BLOCK_NONE)
+    {
+        return false;
+    }
+
+    /* If RDS_BLOCK_D was the last block - the data is available.
+     * If no RDS_BLOCK_D was received, check the last received block and
+     * if timeout was reached, also flush available data. */
+
+    if ((lastBlock == BLOCK_D) ||
+        ((millis() - lastBlockTime[lastBlock]) > (BLOCK_D - lastBlock + 1) * RDS_BLOCK_DURATION))
+    {
+        lastBlock = BLOCK_NONE;
+        *outData = rdsData;
+        *outStatus = rdsError;
+        return true;
+    }
+
+    return false;
+}
+
+void
+RdsGroupBuffer::clear()
+{
+    this->lastBlock = BLOCK_NONE;
+    this->lastClear = millis();
+}
+
+void
+RdsGroupBuffer::invalidate(Block blockId)
+{
+    this->rdsData[blockId] = 0;
+    this->rdsError |= (0b11 << (6 - 2 * blockId));
+}
+
+uint16_t TEF6686::getBlockA(void) {
+  uint16_t blockA, dummy;
+  devTEF_Radio_Get_RDS_Status(&dummy, &blockA, &dummy, &dummy, &dummy, &dummy);
+  return blockA;
+}
+
+
+void TEF6686::TestAFEON() {
+  uint16_t status;
+  uint16_t dummy1;
+  uint16_t dummy2;
+  int8_t dummy3;
+  int16_t aflevel;
+  uint16_t afusn;
+  uint16_t afwam;
+  int16_t afoffset;
+
+  if (af_counter != 0) {
+    setMute();
+    for (int x = 0; x < af_counter; x++) {
+      devTEF_Set_Cmd(TEF_FM, Cmd_Tune_To, 7, 3, af[x].frequency);
+      // Poll Get_Quality_Status until the AF_Update sample is there (bit 15 set, or time
+      // stamp non-zero), then read it once with Get_Quality_Data. That read releases the
+      // frozen AF sample; without it every later quality read (display, averaging and the
+      // next TestAF) keeps returning this AF's values until the next Tune_To (UM 4.1).
+      for (byte tries = 0; tries < 250; tries++) {
+        devTEF_Radio_Get_Quality_Status(&status, &aflevel, &afusn, &afwam, &afoffset, &dummy1, &dummy2, &dummy3);
+        if (bitRead(status, 15) || (status & 0x3FF) != 0) break;
+      }
+      devTEF_Radio_Get_Quality_Data(&status, &aflevel, &afusn, &afwam, &afoffset, &dummy1, &dummy2, &dummy3);
+      if (afoffset > -125 && afoffset < 125) {
+        devTEF_Set_Cmd(TEF_FM, Cmd_Tune_To, 7, 4, af[x].frequency);
+        // Wait up to 300 ms for the first PI of the new frequency (status bit 15 = data
+        // available) instead of sampling once after a fixed delay.
+        unsigned long piwait = millis();
+        do {
+          delay(10);
+          devTEF_Radio_Get_RDS_Status(&rds.rdsStat, &rds.rdsA, &rds.rdsB, &rds.rdsC, &rds.rdsD, &rds.rdsErr);
+        } while (!bitRead(rds.rdsStat, 15) && millis() - piwait < 300);
+
+        if (bitRead(rds.rdsStat, 15)) {
+          if ((afmethodB && rds.afreg ? (((rds.rdsA >> 8) & 0xF) > 2 && ((rds.correctPI >> 8) & 0xF) > 2 && ((rds.rdsA >> 12) & 0xF) == ((rds.correctPI >> 12) & 0xF) && (rds.rdsA & 0xFF) == (rds.correctPI & 0xFF)) || rds.rdsA == rds.correctPI : rds.rdsA == rds.correctPI)) {
+            af[x].checked = true;
+            af[x].afvalid = true;
+          } else {
+            af[x].checked = false;
+            af[x].afvalid = false;             // a different PI: really not our program
+          }
+        } else {
+          af[x].checked = false;               // no RDS yet: unknown, not invalid
+        }
+      }
+    }
+  }
+  devTEF_Set_Cmd(TEF_FM, Cmd_Tune_To, 7, 4, currentfreq);
+  setUnMute();
+}
+
+uint16_t TEF6686::TestAF() {
+  if (af_counter != 0) {
+    uint16_t status;
+    uint16_t dummy1;
+    uint16_t dummy2;
+    int8_t dummy3;
+
+    int16_t aflevel;
+    uint16_t afusn;
+    uint16_t afwam;
+    int16_t afoffset;
+
+    int16_t currentlevel;
+    uint16_t currentusn;
+    uint16_t currentwam;
+    int16_t currentoffset;
+
+    devTEF_Radio_Get_Quality_Status(&status, &currentlevel, &currentusn, &currentwam, &currentoffset, &dummy1, &dummy2, &dummy3);
+    devTEF_Radio_Get_RDS_Status(&rds.rdsStat, &rds.rdsA, &rds.rdsB, &rds.rdsC, &rds.rdsD, &rds.rdsErr);
+
+    for (int x = 0; x < af_counter; x++) {
+      devTEF_Set_Cmd(TEF_FM, Cmd_Tune_To, 7, 3, af[x].frequency);
+      // Poll Get_Quality_Status until the AF_Update sample is there (bit 15 set, or time
+      // stamp non-zero), then read it once with Get_Quality_Data. That read releases the
+      // frozen AF sample; without it every later quality read (display, averaging and the
+      // next TestAF) keeps returning this AF's values until the next Tune_To (UM 4.1).
+      for (byte tries = 0; tries < 250; tries++) {
+        devTEF_Radio_Get_Quality_Status(&status, &aflevel, &afusn, &afwam, &afoffset, &dummy1, &dummy2, &dummy3);
+        if (bitRead(status, 15) || (status & 0x3FF) != 0) break;
+      }
+      devTEF_Radio_Get_Quality_Data(&status, &aflevel, &afusn, &afwam, &afoffset, &dummy1, &dummy2, &dummy3);
+      af[x].score = aflevel - afusn - afwam;
+      if (afoffset < -125 || afoffset > 125) af[x].score = -32767;
+    }
+
+    int16_t highestValue = af[0].score;
+    int highestIndex = 0;
+
+    for (int i = 1; i < af_counter; i++) {
+      if (af[i].score > highestValue) {
+        highestValue = af[i].score;
+        highestIndex = i;
+      }
+    }
+
+    if (af_counter != 0 && af[highestIndex].afvalid && af[highestIndex].score > (currentlevel - currentusn - currentwam) && (af[highestIndex].score - (currentlevel - currentusn - currentwam)) >= 70) {
+      devTEF_Set_Cmd(TEF_FM, Cmd_Tune_To, 7, 4, af[highestIndex].frequency);
+      // Wait up to 300 ms for the first PI of the new frequency (status bit 15 = data
+      // available) instead of sampling once after a fixed delay.
+      unsigned long piwait = millis();
+      do {
+        delay(10);
+        devTEF_Radio_Get_RDS_Status(&rds.rdsStat, &rds.rdsA, &rds.rdsB, &rds.rdsC, &rds.rdsD, &rds.rdsErr);
+      } while (!bitRead(rds.rdsStat, 15) && millis() - piwait < 300);
+      if (bitRead(rds.rdsStat, 15)) {
+        if ((afmethodB && rds.afreg ? (((rds.rdsA >> 8) & 0xF) > 2 && ((rds.correctPI >> 8) & 0xF) > 2 && ((rds.rdsA >> 12) & 0xF) == ((rds.correctPI >> 12) & 0xF) && (rds.rdsA & 0xFF) == (rds.correctPI & 0xFF)) || rds.rdsA == rds.correctPI : rds.rdsA == rds.correctPI)) {
+          currentfreq = af[highestIndex].frequency;
+          for (byte y = 0; y < 50; y++) {
+            af[y].frequency = 0;
+            af[y].score = -32767;
+            af[y].afvalid = true;
+            af[y].checked = false;
+          }
+          af_counter = 0;
+        } else {
+          af[highestIndex].afvalid = false;    // a different PI: really not our program
+          devTEF_Set_Cmd(TEF_FM, Cmd_Tune_To, 7, 4, currentfreq);
+        }
+      } else {
+        // No RDS data within the window: tune back but keep the AF valid for a retry.
+        devTEF_Set_Cmd(TEF_FM, Cmd_Tune_To, 7, 4, currentfreq);
+      }
+    } else {
+      // SverTEF MOD (build 22): no switch. After the AF update measurements the
+      // tuner keeps reporting the quality of the last measured AF, so the
+      // modulation meter stayed empty and the offset indicator frozen until the
+      // next tuning (field report). Jump back to the listened frequency (minimum
+      // mute, as above) to get the quality of the station again.
+      devTEF_Set_Cmd(TEF_FM, Cmd_Tune_To, 7, 4, currentfreq);
+    }
+  }
+  return currentfreq;
+}
+
+
+void TEF6686::init(byte TEF) {
+  uint8_t bootstatus = 0;                 // Stays 0 (boot state, load the patch) when the tuner does not answer
+  int xtalADC = 0;
+  Tuner_I2C_Init();
+  Tuner_Find();
+  for (uint8_t retry = 0; retry < 20; retry++) {
+    if (devTEF_APPL_Get_Operation_Status(&bootstatus)) break;
+    delay(5);
+  }
+  if (bootstatus == 0) {
+    Tuner_Patch(TEF);
+    delay(50);
+
+    xtalADC = analogRead(15);
+
+    if (xtalADC < XTAL_0V_ADC + XTAL_ADC_TOL) {
+      Tuner_Init_Clock(1);
+      log_d("TEF668X XTAL : 9.216M");
+    } else if (xtalADC > XTAL_1V_ADC - XTAL_ADC_TOL && xtalADC < XTAL_1V_ADC + XTAL_ADC_TOL) {
+      Tuner_Init_Clock(2);
+      log_d("TEF668X XTAL : 12M");
+    } else if (xtalADC > XTAL_2V_ADC - XTAL_ADC_TOL && xtalADC < XTAL_2V_ADC + XTAL_ADC_TOL) {
+      Tuner_Init_Clock(3);
+      log_d("TEF668X XTAL : 55M");
+    } else {
+      Tuner_Init_Clock(0);
+      log_d("TEF668X XTAL : 4M");
+    }
+    power(1);                             // Operation mode 1 = standby; the sketch switches to normal mode before the first tune
+    Tuner_Init(tuner_init_tab);
+  }
+}
+
+bool TEF6686::getIdentification(uint16_t &device, uint16_t &hw_version, uint16_t &sw_version) {
+  return devTEF_Radio_Get_Identification(&device, &hw_version, &sw_version);
+}
+
+void TEF6686::setCoax(uint8_t mode) {
+  devTEF_Radio_Set_GPIO(mode);
+}
+
+
+void TEF6686::power(bool mode) {
+  devTEF_APPL_Set_OperationMode(mode);
+  if (mode == 0) devTEF_Set_Cmd(TEF_FM, Cmd_Tune_To, 7, 1, 10000);
+}
+
+void TEF6686::extendBW(bool yesno) {
+  devTEF_Radio_Extend_BW(yesno);
+}
+
+void TEF6686::SetFreq(uint16_t frequency) {
+  devTEF_Radio_Tune_To(frequency);
+  currentfreq = ((frequency + 5) / 10) * 10;
+  currentfreq2 = frequency;
+}
+
+void TEF6686::SetFreqAM(uint16_t frequency) {
+  devTEF_Radio_Tune_AM (frequency);
+}
+
+void TEF6686::SetFreqAIR(uint16_t frequency) {
+  devTEF_Radio_Tune_AM(frequency);
+}
+
+void TEF6686::setOffset(int8_t offset) {
+  devTEF_Radio_Set_LevelOffset(offset * 10);
+}
+
+void TEF6686::setAMOffset(int8_t offset) {
+  devTEF_Radio_Set_AMLevelOffset(offset * 10);
+}
+
+void TEF6686::setFMBandw(uint16_t bandwidth) {
+  devTEF_Radio_Set_Bandwidth(0, bandwidth * 10);
+}
+
+void TEF6686::setAMBandw(uint16_t bandwidth) {
+  devTEF_Radio_Set_BandwidthAM(0, bandwidth * 10);
+}
+
+void TEF6686::setAMCoChannel(uint16_t start, uint8_t level) {
+  if (start == 0) devTEF_Radio_Set_CoChannel_AM(0, start * 10, level); else devTEF_Radio_Set_CoChannel_AM(1, start * 10, level);
+}
+
+void TEF6686::setSoftmuteAM(uint8_t mode) {
+  devTEF_Radio_Set_Softmute_Max_AM(mode);
+}
+
+void TEF6686::setSoftmuteFM(uint8_t mode) {
+  devTEF_Radio_Set_Softmute_Max_FM(mode);
+}
+
+void TEF6686::setAMNoiseBlanker(uint16_t start) {
+  if (start == 0) devTEF_Radio_Set_Noiseblanker_AM(0, 1000); else devTEF_Radio_Set_Noiseblanker_AM(1, start * 10);
+}
+
+void TEF6686::setAMAttenuation(uint16_t start) {
+  devTEF_Radio_Set_Attenuator_AM(start * 10);
+}
+
+void TEF6686::setFMABandw() {
+  devTEF_Radio_Set_Bandwidth(1, 3110);
+}
+
+void TEF6686::setiMS(bool mph) {
+  devTEF_Radio_Set_MphSuppression(mph);
+}
+
+void TEF6686::setEQ(bool eq) {
+  devTEF_Radio_Set_ChannelEqualizer(eq);
+}
+
+bool TEF6686::getStereoStatus() {
+  uint16_t status;
+  bool stereo = 0;
+  if (1 == devTEF_Radio_Get_Stereo_Status(&status)) stereo = ((status >> 15) & 1) ? 1 : 0;
+  return stereo;
+}
+
+void TEF6686::setMono(bool mono) {
+  devTEF_Radio_Set_Stereo_Min(mono);
+}
+
+void TEF6686::setVolume(int8_t volume) {
+  devTEF_Audio_Set_Volume(volume);
+}
+
+void TEF6686::setMute() {
+  mute = true;
+  if (mpxmode) devTEF_Radio_Specials(0);
+  devTEF_Audio_Set_Mute(1);
+}
+
+void TEF6686::setUnMute() {
+  mute = false;
+  if (mpxmode) devTEF_Radio_Specials(1);
+  devTEF_Audio_Set_Mute(0);
+}
+
+void TEF6686::setAGC(uint8_t agc) {
+  devTEF_Radio_Set_RFAGC(agc);
+}
+
+void TEF6686::setAMAGC(uint8_t agc) {
+  devTEF_Radio_Set_AMRFAGC(agc);
+}
+
+void TEF6686::setDeemphasis(uint8_t timeconstant) {
+  switch (timeconstant) {
+    case 1: devTEF_Radio_Set_Deemphasis(500); break;
+    case 2: devTEF_Radio_Set_Deemphasis(750); break;
+    default: devTEF_Radio_Set_Deemphasis(0); break;
+  }
+}
+
+void TEF6686::setAudio(uint8_t audio) {
+  devTEF_Radio_Specials(audio);
+  if (audio == 0) mpxmode = false; else mpxmode = true;
+}
+
+void TEF6686::setFMSI(uint8_t mode) {
+  if (mode == 1) devTEF_APPL_Set_StereoImprovement(0);
+  if (mode == 2) devTEF_APPL_Set_StereoImprovement(1);
+}
+
+
+void TEF6686::setFMNoiseBlanker(uint16_t start) {
+  if (start == 0) devTEF_Radio_Set_NoisBlanker(0, 1000); else devTEF_Radio_Set_NoisBlanker(1, start * 10);
+}
+
+void TEF6686::setStereoLevel(uint8_t start) {
+  if (start == 0) {
+    devTEF_Radio_Set_Stereo_Level(0, start * 10, 60);
+    devTEF_Radio_Set_Stereo_Noise(0, 240, 200);
+    devTEF_Radio_Set_Stereo_Mph(0, 240, 200);
+  } else {
+    devTEF_Radio_Set_Stereo_Level(3, start * 10, 60);
+    devTEF_Radio_Set_Stereo_Noise(3, 240, 200);
+    devTEF_Radio_Set_Stereo_Mph(3, 240, 200);
+  }
+}
+
+void TEF6686::setHighCutOffset(uint8_t start) {
+  if (start == 0) {
+    devTEF_Radio_Set_Highcut_Level(0, start * 10, 300);
+    devTEF_Radio_Set_Highcut_Noise(0, 360, 300);
+    devTEF_Radio_Set_Highcut_Mph(0, 360, 300);
+  } else {
+    devTEF_Radio_Set_Highcut_Level(3, start * 10, 300);
+    devTEF_Radio_Set_Highcut_Noise(3, 360, 300);
+    devTEF_Radio_Set_Highcut_Mph(3, 360, 300);
+  }
+}
+
+void TEF6686::setHighCutLevel(uint16_t limit) {
+  devTEF_Radio_Set_Highcut_Max(1, limit * 100);
+}
+
+bool TEF6686::getStatus(int16_t &level, uint16_t &USN, uint16_t &WAM, int16_t &offset, uint16_t &bandwidth, uint16_t &modulation, int8_t &snr) {
+  uint16_t status;
+  return devTEF_Radio_Get_Quality_Status(&status, &level, &USN, &WAM, &offset, &bandwidth, &modulation, &snr);
+}
+
+bool TEF6686::getStatusAM(int16_t &level, uint16_t &noise, uint16_t &cochannel, int16_t &offset, uint16_t &bandwidth, uint16_t &modulation, int8_t &snr) {
+  return devTEF_Radio_Get_Quality_Status_AM(&level, &noise, &cochannel, &offset, &bandwidth, &modulation, &snr);
+}
+
+void TEF6686::readRDS(byte showrdserrors) {
+  if (millis() >= rdstimer + 43) {
+    rdstimer += 43;
+    uint16_t stat, a, b, c, d, err;
+    devTEF_Radio_Get_RDS_Data(&stat, &a, &b, &c, &d, &err);
+
+    if (bitRead(stat, 9)) {
+      rds.hasRDS = true;                                                                           // RDS decoder synchronized and data available
+      bitStartTime = 0;
+    } else {
+      if (bitStartTime == 0) {
+        bitStartTime = millis();
+      } else if (millis() - bitStartTime >= 87) {
+        rds.hasRDS = false;
+      }
+    }
+
+    if (bitRead(stat, 15) && !bitRead(stat, 13)) {                                                 // Data available, not a first-PI-only event
+      rds.groupBuffer.set(RdsGroupBuffer::BLOCK_A, a, (err >> 14) & 0x03);
+      rds.groupBuffer.set(RdsGroupBuffer::BLOCK_B, b, (err >> 12) & 0x03);
+      rds.groupBuffer.set(RdsGroupBuffer::BLOCK_C, c, (err >> 10) & 0x03);
+      rds.groupBuffer.set(RdsGroupBuffer::BLOCK_D, d, (err >> 8) & 0x03);
+    }
+  }
+
+  uint16_t *groupData;
+  uint8_t groupErr;
+  if (!rds.groupBuffer.get(&groupData, &groupErr)) return;
+
+  rds.rdsA = groupData[0];
+  rds.rdsB = groupData[1];
+  rds.rdsC = groupData[2];
+  rds.rdsD = groupData[3];
+  rds.rdsErr = ((uint16_t)groupErr) << 8;
+  // Groups only enter the buffer when status bit 13 (first-PI-only event) is clear,
+  // so rebuild the status from scratch here. Otherwise a bit 13 left behind by the
+  // Get_RDS_Status read in TestAF() would disable all group decoding until reboot.
+  rds.rdsStat = (1 << 9) | (1 << 15);
+
+  processRDSGroup(showrdserrors);
+}
+
+void TEF6686::processRDSGroup(byte showrdserrors) {
+  uint8_t offset;
+  if (afeonrebuild) {                                                                           // First group from the new frequency: rebuild the tables from here
+    afeonrebuild = false;
+    clearAFEON();
+    afeonrebuilt = true;
+  }
+  rds.hasCompleteGroup = false;
+
+  rdsAerrorThreshold = (((rds.rdsErr >> 14) & 0x03) > showrdserrors);
+  rdsBerrorThreshold = (((rds.rdsErr >> 12) & 0x03) > showrdserrors);
+  rdsCerrorThreshold = (((rds.rdsErr >> 10) & 0x03) > showrdserrors);
+  rdsDerrorThreshold = (((rds.rdsErr >> 8) & 0x03) > showrdserrors);
+
+  if (bitRead(rds.rdsStat, 9) && bitRead(rds.rdsStat, 15) && (rds.rdsA != previous_rdsA || rds.rdsB != previous_rdsB || rds.rdsC != previous_rdsC || rds.rdsD != previous_rdsD)) {
+    rds.rdsAerror = (((rds.rdsErr >> 14) & 0x03) > 1);                                                                 // We have all data to decode... let's go...
+    rds.rdsBerror = (((rds.rdsErr >> 12) & 0x03) > 1);
+    rds.rdsCerror = (((rds.rdsErr >> 10) & 0x03) > 1);
+    rds.rdsDerror = (((rds.rdsErr >> 8) & 0x03) > 1);
+
+    //PI decoder
+    if (afreset) {
+      uint8_t piErrorLevel = (rds.rdsErr >> 14) & 0x03;
+      if (piErrorLevel < 3) {
+        RdsPiBuffer::State piState = rds.piBuffer.add(rds.rdsA, piErrorLevel != 0);
+        if (piState == RdsPiBuffer::STATE_CORRECT || piState == RdsPiBuffer::STATE_VERY_LIKELY) {
+          rds.correctPI = rds.rdsA;
+          rds.piLocked = true;
+          afreset = false;
+        }
+      }
+    }
+
+    if (!rdsAerrorThreshold || (rds.pierrors && !errorfreepi)) {
+      if (piold == 0 || rds.rdsA != piold) {
+        piold = rds.rdsA;
+        rds.picode[0] = (rds.rdsA >> 12) & 0xF;
+        rds.picode[1] = (rds.rdsA >> 8) & 0xF;
+        rds.picode[2] = (rds.rdsA >> 4) & 0xF;
+        rds.picode[3] = rds.rdsA & 0xF;
+        for (int i = 0; i < 4; i++) {
+          if (rds.picode[i] < 10) {
+            rds.picode[i] += '0';                                                                 // Add ASCII offset for decimal digits
+          } else {
+            rds.picode[i] += 'A' - 10;                                                            // Add ASCII offset for hexadecimal letters A-F
+          }
+        }
+      }
+
+      if (ps_process && ((rds.rdsErr >> 14) & 0x03) == 0) {
+        rds.picode[4] = ' ';
+        rds.picode[5] = ' ';
+        errorfreepi = true;
+      }
+
+      if (!errorfreepi) {
+        if (((rds.rdsErr >> 14) & 0x03) > 1) rds.picode[5] = '?'; else rds.picode[5] = ' ';
+        if (((rds.rdsErr >> 14) & 0x03) > 0) rds.picode[4] = '?'; else rds.picode[4] = ' ';       // Not sure, add a ?
+      } else {
+        rds.picode[4] = ' ';
+        rds.picode[5] = ' ';
+      }
+      rds.picode[6] = '\0';
+
+      if (strncmp(rds.picode, "0000", 4) == 0 && rds.rdsB == 0 && rds.stationName.length() == 0) memset(rds.picode, 0, sizeof(rds.picode));
+
+
+      // USA Station callsign decoder
+      if ((rds.region == 1 ? ps_process : true) && rds.correctPI != 0 && rds.region > 0 && correctPIold != rds.correctPI) {
+        bool foundMatch = false;
+
+        if (rds.region == 1) {
+          char callBuf[7];
+          char stateBuf[3];
+          if (findUSAStation(currentfreq2, rds.correctPI, callBuf, stateBuf)) {
+            strncpy(rds.stationID, callBuf, 7);
+            strncpy(rds.stationState, stateBuf, 2);
+            foundMatch = true;
+          }
+        }
+
+        if (!foundMatch) {
+          uint16_t stationID = rds.rdsA;
+
+          // If stationID is greater than 4096
+          if (stationID > 4096) {
+
+            // RBDS alternative PI decoding (Annex D)
+            // Method A: Transmitted 0xANXY -> Standard 0xN0XY (2nd hex digit was 0)
+            // Method B: Transmitted 0xAFNM -> Standard 0xNM00 (4th hex digit was 0)
+            if ((stationID & 0xF000U) == 0xA000 && (stationID & 0x0F00U) != 0) {
+              if ((stationID & 0xFF00U) == 0xAF00) {
+                stationID = (uint16_t)(stationID & 0x00FF) << 8;
+              } else {
+                stationID = ((uint16_t)((stationID >> 8) & 0x0F) << 12) | (stationID & 0x00FF);
+              }
+            }
+
+            // Check if the station has a fixed callsign for Canada
+            // Here we are skipping the `isFixed` and directly checking if the station is in Canada
+            if (!(rds.region == 3 && stationID == 0xAF00)) { // Example condition for a fixed callsign (AF00 is just an example)
+              // Determine prefix: 'W' or 'K' for USA, 'C' for Canada
+              if (rds.region == 1 || rds.region == 2) {
+                rds.stationID[0] = (stationID > 21671) ? 'W' : 'K';
+              } else if (rds.region == 3) {
+                rds.stationID[0] = 'C'; // Canadian stations start with 'C'
+              }
+
+              // Adjust stationID based on the region and PI code
+              if (stationID < 39247) {
+                stationID -= (stationID > 21671) ? 21672 : 4096;
+              } else {
+                stationID -= 4835;
+              }
+
+              // Decode the last 3 letters of the callsign
+              rds.stationID[1] = char(stationID / 676 + 'A');  // Using 'A' for readability
+              stationID %= 676; // Reduce stationID to fit within the last 676 options
+              rds.stationID[2] = char(stationID / 26 + 'A');  // Using 'A' for readability
+              rds.stationID[3] = char(stationID % 26 + 'A');   // Using 'A' for readability
+            }
+          }
+
+          // Validate callsign and handle faulty IDs
+          bool faultyID = false;
+          for (byte i = 0; i < 4; i++) {
+            if (!(rds.stationID[i] >= 'A' && rds.stationID[i] <= 'Z')) {
+              faultyID = true;
+              break;
+            }
+          }
+
+          // If any character is faulty, mark it as "Unknown"
+          if (faultyID) {
+            strcpy(rds.stationID, "Unknown");
+          } else {
+            rds.stationID[7] = '?'; // If not faulty, append '?'
+          }
+
+          rds.stationID[8] = '\0'; // Null terminate the callsign
+        }
+        correctPIold = rds.correctPI;
+        rds.stationIDtext = rds.stationID;
+        rds.stationStatetext = rds.stationState;
+      }
+    }
+
+    // Block B/C/D are only valid for ordinary group data (status bit 13 = 0); for a first-PI event
+    // (bit 13 = 1) the datasheet documents B/C/D as undefined, so skip the group-type decode below.
+    if (!bitRead(rds.rdsStat, 13)) {
+      if (!rds.rdsBerror || showrdserrors == 3) {
+        rdsblock = rds.rdsB >> 11;
+      } else {
+        previous_rdsA = rds.rdsA;
+        previous_rdsB = rds.rdsB;
+        previous_rdsC = rds.rdsC;
+        previous_rdsD = rds.rdsD;
+        return;
+      }
+      rds.hasCompleteGroup = true;
+      rds.blockcounter[rdsblock]++;
+      processed_rdsblocks++;
+
+      switch (rdsblock) {
+        case RDS_GROUP_0A:
+        case RDS_GROUP_0B:
+        {
+          //PS decoder
+          if (showrdserrors == 3 || (!rdsBerrorThreshold && (!rdsDerrorThreshold))) {
+            offset = rds.rdsB & 0x03;                                                           // Let's get the character offset for PS
+            if (!rds.psDynamic && psDynKnown(rds.correctPI)) rds.psDynamic = true;           // SverTEF MOD 1.5: known by its PI
+
+            bool psCharErrorNow = ((rds.rdsErr >> 8) & 0x03) > 1;
+            psCharErrorPending[(offset * 2) + 0] = psCharErrorNow;
+            psCharErrorPending[(offset * 2) + 1] = psCharErrorNow;
+
+            uint8_t psInfoError = (rds.rdsErr >> 12) & 0x03;
+            uint8_t psDataError = (rds.rdsErr >> 8) & 0x03;
+            uint8_t psCurrError = 2 * psInfoError + 3 * psDataError;
+            if (psCurrError) psCurrError--;
+
+            psAdaptiveErrors = constrain(psAdaptiveErrors + (psCurrError == 0 ? -1 : 1), 0, 4);
+
+            uint8_t position = offset * 2;
+            uint8_t psPrevError = max(psCharErrorLevel[position], psCharErrorLevel[position + 1]);
+            uint8_t psInput[2] = { (uint8_t)(rds.rdsD >> 8), (uint8_t)(rds.rdsD & 0xFF) };
+            bool changed = false;
+            for (uint8_t i = 0; i < 2; i++) {
+              changed |= psUpdateChar(position + i, psInput[i], psCurrError, false);
+            }
+
+            bool psProtect = (rds.fastps == 0) || (rds.fastps == 1 && psComplete);
+            bool psSuspicious = false;
+            if (psProtect && psCurrError == 0 && psPrevError == 0) {
+              if (changed) {
+                if (psProgressive && psAdaptiveCounter >= 20 && psAdaptiveErrors) {
+                  psAdaptiveCounter = 6;
+                  psSuspicious = true;
+                } else {
+                  psProgressive = false;
+                  psAdaptiveCounter = 0;
+                }
+              } else if (psAdaptiveCounter != 20) {
+                psAdaptiveCounter++;
+                if (!psProgressive && psAdaptiveCounter == 6) {
+                  psProgressive = true;
+                  changed = true;
+                }
+              }
+            }
+
+            bool psSegFilled = (psCharErrorLevel[position] != 255 && psCharErrorLevel[position + 1] != 255);
+            bool psCommitChanged = false;
+            if (!psSuspicious) {
+              for (uint8_t i = 0; i < 2; i++) {
+                psCommitChanged |= psUpdateChar(position + i, psInput[i], psCurrError, true);
+              }
+            }
+            // SverTEF MOD 1.5: dynamic PS. While the PS is filled in (after a tune), a
+            // segment that was filled already and changes - clean, before and now -
+            // means the station went on to its next text: the other segments belong
+            // to the old one, so the fill starts again from this segment. Before, the
+            // first whole PS was glued from two texts ("tel(8FM", "7373-95)").
+            if (rds.psDynFix && !psComplete && psSegFilled && psCommitChanged && psCurrError == 0 && psPrevError == 0) {
+              for (uint8_t i = 0; i < 8; i++) {
+                if (i / 2 != offset) {
+                  psCharErrorLevel[i] = 255;
+                  psChars[i] = ' ';
+                }
+              }
+              for (uint8_t k = 0; k < 4; k++) psSegOk[k] = 0;
+              changed = true;
+            }
+            // ... and the fill counts as complete only when every segment came twice the
+            // same (a text that changed inside the first round is not taken as whole)
+            if (rds.psDynFix && !psComplete) {
+              if (psCommitChanged) psSegOk[offset] = 1;
+              else if ((uint8_t)psChars[position] == psInput[0] && (uint8_t)psChars[position + 1] == psInput[1] && psSegOk[offset] < 2) psSegOk[offset]++;
+            }
+
+            bool psWasComplete = psComplete;
+            if (!psComplete) {
+              bool psAllSeen = true;
+              for (uint8_t i = 0; i < 8; i++) {
+                if (psCharErrorLevel[i] == 255) { psAllSeen = false; break; }
+              }
+              if (rds.psDynFix) for (uint8_t k = 0; k < 4; k++) if (psSegOk[k] < 2) psAllSeen = false;   // SverTEF MOD 1.5
+              if (psAllSeen) {
+                psComplete = true;
+                changed = true;
+              }
+            }
+
+            bool psForceFast = (rds.fastps == 2) || (rds.fastps == 1 && !psComplete && !(rds.psDynFix && rds.psDynamic));   // SverTEF MOD 1.5
+
+            if (psForceFast) {
+              rds.psCharError[position + 0] = psCharErrorPending[position + 0];
+              rds.psCharError[position + 1] = psCharErrorPending[position + 1];
+            }
+
+            if (!psForceFast && psWasComplete) {
+              if (psCommitChanged) {
+                for (uint8_t i = 0; i < 8; i++) psPushSeen[i] = false;
+              } else {
+                psPushSeen[position + 0] = true;
+                psPushSeen[position + 1] = true;
+              }
+            }
+
+            bool psPush;
+            if (psForceFast) {
+              psPush = changed;
+            } else if (!psComplete) {
+              psPush = false;
+            } else if (!psWasComplete) {
+              psPush = true;
+            } else {
+              psPush = true;
+              for (uint8_t i = 0; i < 8; i++) {
+                if (!psPushSeen[i]) { psPush = false; break; }
+              }
+              if (psPush) {
+                for (uint8_t i = 0; i < 8; i++) psPushSeen[i] = false;
+              }
+            }
+
+            if (psPush) {
+              if (!psForceFast) {
+                for (uint8_t i = 0; i < 8; i++) rds.psCharError[i] = psCharErrorPending[i];
+              }
+              psChars[8] = '\0';
+              RDScharConverter(psChars, PStext, sizeof(PStext) / sizeof(wchar_t), (underscore > 0 ? true : false));
+              String utf8String = convertToUTF8(PStext);
+              String newName = extractUTF8Substring(utf8String, 0, 8, (underscore > 0 ? true : false));
+              // SverTEF MOD 1.5: three different PS texts within 20 s = a dynamic PS
+              if (!psForceFast && rds.stationName.length() && newName != rds.stationName) {
+                if (psFrames == 0 || millis() - psFrameT > 20000) psFrames = 1; else if (psFrames < 255) psFrames++;
+                psFrameT = millis();
+                if (psFrames >= 3) {
+                  rds.psDynamic = true;
+                  psDynRemember(rds.correctPI);
+                }
+              }
+              rds.stationName = newName;
+              ps_process = true;
+            }
+
+            if (offset == 0) rds.hasDynamicPTY = bitRead(rds.rdsB, 2) & 0x1F;                   // Dynamic PTY flag
+            if (offset == 1) rds.hasCompressed = bitRead(rds.rdsB, 2) & 0x1F;                   // Compressed flag
+            if (offset == 2) rds.hasArtificialhead = bitRead(rds.rdsB, 2) & 0x1F;               // Artificial head flag
+            if (offset == 3) rds.hasStereo = bitRead(rds.rdsB, 2) & 0x1F;                       // Stereo flag
+          }
+
+          if (!rdsBerrorThreshold) {
+            rds.stationTypeCode = (rds.rdsB >> 5) & 0x1F;                                       // Get 5 PTY bits from Block B
+            if (rds.region == 0) strcpy(rds.stationType, PTY_EU[rds.stationTypeCode]); else strcpy(rds.stationType, PTY_USA[rds.stationTypeCode]);
+
+            rds.hasTA = (bitRead(rds.rdsB, 4));                                                 // Read TA flag
+
+            if ((bitRead(rds.rdsB, 3)) == 1) rds.MS = 1; else rds.MS = 2;                       // Read MS flag
+          }
+
+          rds.hasTP = (bitRead(rds.rdsB, 10));                                                  // Read TP flag
+
+          if (!rdsCerrorThreshold) {
+            //AF decoder
+            if (rdsblock == 0 && rds.rdsC != rdsCold) {                                         // Only when in GROUP 0A
+
+              if ((rds.rdsC >> 8) > 224 && (rds.rdsC >> 8) < 250) {
+                afinit = true;  // AF detected
+                rds.hasAF = true;
+              }
+
+              if (afinit) {
+                if ((rds.rdsC >> 8) > 224 && (rds.rdsC >> 8) < 250 && ((rds.rdsC & 0xFF) * 10 + 8750) == currentfreq && rds.hasAF) {
+                  if (afmethodBtrigger) afmethodB = true;                                       // Check for AF method B
+                  afmethodBprobe = true;
+                  af_counterb = (rds.rdsC >> 8) - 224;
+                  af_number = (rds.rdsC >> 8) - 224;
+                  af_counterbcheck = 1;
+                  doublecounter = 0;
+                  doubletestfreq = (rds.rdsC & 0xFF) * 10 + 8750;
+                } else if ((rds.rdsC >> 8) > 224 && (rds.rdsC >> 8) < 250 && ((rds.rdsC & 0xFF) * 10 + 8750) != currentfreq && rds.hasAF) {
+                  afmethodBprobe = false;
+                  afmethodBtrigger = true;
+                  af_counterb = 0;
+                  af_number = (rds.rdsC >> 8) - 224;
+                  af_counterbcheck = 0;
+                  doublecounter = 0;
+                  doubletestfreq = (rds.rdsC & 0xFF) * 10 + 8750;
+                }
+
+                if (afmethodBprobe) {                                                           // Count every valid AF code of the pair
+                  if ((rds.rdsC >> 8) > 0 && (rds.rdsC >> 8) < 205) af_counterbcheck++;
+                  if ((rds.rdsC & 0xFF) > 0 && (rds.rdsC & 0xFF) < 205) af_counterbcheck++;
+                }
+
+                if ((rds.rdsB >> 11) == 0 && af_counter < 50) {
+                  uint16_t buffer0;
+                  uint16_t buffer1;
+
+                  if ((rds.rdsC >> 8) > 0 && (rds.rdsC >> 8) < 205) buffer0 = (rds.rdsC >> 8) * 10 + 8750; else buffer0 = 0;
+                  if ((rds.rdsC & 0xFF) > 0 && (rds.rdsC & 0xFF) < 205) buffer1 = (rds.rdsC & 0xFF) * 10 + 8750; else buffer1 = 0;
+
+                  if (((rds.rdsC >> 8) > 0 && (rds.rdsC >> 8) < 205) && (buffer0 == doubletestfreq || buffer1 == doubletestfreq)) doublecounter++;
+                  if (doublecounter > (af_number / 2)) afmethodB = true;                        // If signed frequency also appears more than once in the AF list, AF Method B detected
+
+                  if (afmethodBprobe && af_counterbcheck > af_counterb) afmethodBprobe = false; // If more than counter received disable probe flag
+
+                  if (afmethodBprobe) {                                                         // Check for Reg. flags
+                    if (buffer1 == currentfreq && buffer0 > buffer1) {
+                      for (int x = 0; x < af_counter; x++) {
+                        if (af[x].frequency == buffer0 && !af[x].regional) {
+                          af[x].regional = true;
+                          af_updatecounter++;
+                          break;
+                        }
+                      }
+                    } else if (buffer1 == currentfreq && buffer0 < buffer1) {
+                      for (int x = 0; x < af_counter; x++) {
+                        if (af[x].frequency == buffer0 && !af[x].same) {
+                          af[x].same = true;
+                          af_updatecounter++;
+                          break;
+                        }
+                      }
+                    }
+
+                    if (buffer0 == currentfreq && buffer0 > buffer1) {
+                      for (int x = 0; x < af_counter; x++) {
+                        if (af[x].frequency == buffer1 && !af[x].regional) {
+                          af[x].regional = true;
+                          af_updatecounter++;
+                          break;
+                        }
+                      }
+                    } else if (buffer0 == currentfreq && buffer0 < buffer1) {
+                      for (int x = 0; x < af_counter; x++) {
+                        if (af[x].frequency == buffer1 && !af[x].same) {
+                          af[x].same = true;
+                          af_updatecounter++;
+                          break;
+                        }
+                      }
+                    }
+                  }
+
+                  if (buffer0 != currentfreq && buffer1 != currentfreq && afmethodB && afmethodBprobe) {
+                    afmethodBprobe = false;                                                     // Remove faulty Reg. flags
+                    for (int x = 0; x < af_counter; x++) {
+                      if (af[x].frequency == buffer0 || af[x].frequency == buffer1) {
+                        if (af[x].same) {
+                          af[x].same = false;
+                          af_updatecounter++;
+                        }
+                        if (af[x].regional) {
+                          af[x].regional = false;
+                          af_updatecounter++;
+                        }
+                        break;
+                      }
+                    }
+                  }
+
+                  bool isValuePresent = false;
+                  for (int i = 0; i < 50; i++) {                                                // Check if already in list
+                    if ((rds.sortaf && (buffer0 == currentfreq)) || buffer0 == 0 || af[i].frequency == buffer0) {
+                      isValuePresent = true;
+                      break;
+                    }
+                  }
+
+                  if (!isValuePresent) {                                                        // Add frequency to list
+                    af[af_counter].frequency = buffer0;
+                    if (af_counter < 50) af_counter++;
+                    af_updatecounter++;
+                  }
+
+                  isValuePresent = false;
+                  for (int i = 0; i < 50; i++) {                                                // Check if already in list
+                    if ((rds.sortaf && (buffer1 == currentfreq)) || buffer1 == 0 || af[i].frequency == buffer1) {
+                      isValuePresent = true;
+                      break;
+                    }
+                  }
+
+                  if (!isValuePresent) {
+                    af[af_counter].frequency = buffer1;                                         // Add frequency to list
+                    if (af_counter < 50) af_counter++;
+                    af_updatecounter++;
+                  }
+
+                  if (rds.sortaf) {                                                             // Sort AF list (low to high)
+                    for (int i = 0; i < 50; i++) {
+                      for (int j = 0; j < 50 - i; j++) {
+                        if (af[j].frequency == 0) continue;
+
+                        if (af[j].frequency > af[j + 1].frequency && af[j + 1].frequency != 0) {
+                          uint16_t temp = af[j].frequency;
+                          bool temp3 = af[j].afvalid;
+                          bool temp4 = af[j].checked;
+                          bool temp5 = af[j].regional;
+                          bool temp6 = af[j].same;
+                          af[j].frequency = af[j + 1].frequency;
+                          af[j].afvalid = af[j + 1].afvalid;
+                          af[j].checked = af[j + 1].checked;
+                          af[j].regional = af[j + 1].regional;
+                          af[j].same = af[j + 1].same;
+                          af[j + 1].frequency = temp;
+                          af[j + 1].afvalid = temp3;
+                          af[j + 1].checked = temp4;
+                          af[j + 1].regional = temp5;
+                          af[j + 1].same = temp6;
+                        }
+             
