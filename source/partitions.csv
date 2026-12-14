@@ -1,0 +1,6 @@
+# Name      ,Type ,SubType  ,Offset   ,Size
+nvs         ,data ,nvs      ,0x9000   ,0x4000
+app         ,app  ,factory  ,0x10000  ,0x3C0000
+spiffs      ,data ,spiffs   ,0x3D0000 ,0x30000
+# SverTEF MOD 1.5.1: the 64 kB coredump partition went to the app (v2.20.12 is larger);
+# nvs and spiffs stay where they were, so settings, the logbook and the DX journal are kept.
