@@ -1,0 +1,113 @@
+name: SverTEF BUILD3
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: svertef-build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cache PlatformIO toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-core2-v2
+
+      - name: Apply fixes
+        run: |
+          for f in fixes/*.py; do
+            [ -e "$f" ] || continue
+            echo "== $f"
+            python "$f"
+          done
+
+      - name: Install tools
+        run: pip install --upgrade platformio esptool
+
+      - name: Compile
+        run: |
+          cd source
+          pio run
+
+      - name: Unpack original ZIP
+        run: |
+          mkdir -p unpacked
+          ZIP=$(ls *.zip | head -n 1)
+          echo "Archive: $ZIP"
+          unzip -l "$ZIP" > zip_contents.txt
+          unzip -o "$ZIP" -d unpacked > /dev/null
+          head -n 40 zip_contents.txt
+
+      - name: Assemble release
+        run: |
+          mkdir -p out
+          BOOT_APP0=$(find ~/.platformio/packages -name boot_app0.bin | head -n 1)
+          for d in source/.pio/build/*/ ; do
+            env=$(basename "$d")
+            [ -f "$d/firmware.bin" ] || continue
+            mkdir -p "out/$env"
+            cp "$d/firmware.bin" "out/$env/"
+            if [ -f "$d/bootloader.bin" ] && [ -f "$d/partitions.bin" ]; then
+              cp "$d/bootloader.bin" "$d/partitions.bin" "out/$env/"
+              python -m esptool --chip esp32 merge_bin -o "out/$env/SverTEF-$env-full.bin" \
+                --flash_mode qio --flash_freq 80m --flash_size 4MB \
+                0x1000 "$d/bootloader.bin" \
+                0x8000 "$d/partitions.bin" \
+                0xe000 "$BOOT_APP0" \
+                0x10000 "$d/firmware.bin"
+            fi
+          done
+          SETUP=$(find unpacked -iname 'Setup_SverTEF*.bat' | head -n 1)
+          if [ -n "$SETUP" ]; then INST=$(dirname "$SETUP"); else INST=$(find unpacked -mindepth 1 -maxdepth 1 -type d | head -n 1); fi
+          echo "Installer dir: $INST"
+          mkdir -p out/installer
+          (cd "$INST" && tar cf - --exclude='./source' --exclude='*.zip' .) | (cd out/installer && tar xf -)
+          find out/installer -type f -name '*.bin' | while read -r b; do
+            low=$(echo "$b" | tr 'A-Z' 'a-z')
+            if echo "$low" | grep -qE 'dp[-_ ]?666|deepelec|sparkelec|raddy'; then src=out/dp666
+            elif echo "$low" | grep -qE 'generic|tef6686|universal|pe5pvb'; then src=out/generic
+            else src=out/dp666; echo "WARN default dp666: $b"; fi
+            case "$low" in
+              *full*) cp "$src/SverTEF-$(basename "$src")-full.bin" "$b" ;;
+              *) cp "$src/firmware.bin" "$b" ;;
+            esac
+            echo "replaced: $b <- $src"
+          done
+          cd out
+          find . -name '*.bin' -exec sha256sum {} + > SHA256SUMS.txt
+
+      - name: Publish source and chunks
+        run: |
+          rm -rf chunks
+          mkdir -p chunks
+          find source -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.ino' \) -size +40k \
+            | grep -v -E 'FONT|menugraphics|usa_stations|Tuner_Patch' \
+            | while read -r f; do
+                split -b 40000 -d -a 2 "$f" "chunks/$(basename "$f").part"
+              done
+          git rm -q --ignore-unmatch .github/workflows/build2.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add source chunks zip_contents.txt
+          git commit -m "Full release package [skip ci]" || exit 0
+          git pull --rebase || true
+          git push
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SverTEF-release
+          path: out/
