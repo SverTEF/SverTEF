@@ -815,7 +815,7 @@ static void msStep() {
 #define BC_BAR 164
 
 static int bcOldMin = -3, bcOldSec = -1;
-static String bcOldTopL, bcOldTopR, bcOldStation;
+static String bcOldTopL, bcOldTopR, bcOldStation, bcOldL2;
 static unsigned long bcTimer = 0;
 static void drawSnowflake(int x, int y, int r, uint16_t color);
 static const uint8_t seg7[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};   // bit 0 = a ... bit 6 = g
@@ -909,10 +909,14 @@ static void bigClockUpdate() {
   if (x_userMute) l2 += TR(" · без звука", " · muted");
   else if (band < BAND_GAP) l2 += (StereoToggle && radio.getStereoStatus()) ? " · ST" : " · MONO";
   else l2 += String(" · ") + bandName(band);
-  if (l1 + "|" + l2 != bcOldStation) {
-    bcOldStation = l1 + "|" + l2;
-    tft.fillRect(0, 172, 320, 68, BackgroundColor);
+  if (l1 != bcOldStation) {
+    bcOldStation = l1;
+    tft.fillRect(0, 172, 320, 36, BackgroundColor);
     tftPrint(ACENTER, l1, 160, 176, ps.length() ? RDSColor : ActiveColor, ps.length() ? RDSColorSmooth : ActiveColorSmooth, 28);
+    }
+  if (l2 != bcOldL2) {
+    bcOldL2 = l2;
+    tft.fillRect(0, 208, 320, 32, BackgroundColor);
     tftPrint(ACENTER, l2, 160, 212, SecondaryColor, SecondaryColorSmooth, 16);
   }
 }
@@ -925,6 +929,7 @@ static void bigClockDraw(bool full) {
     bcOldTopL = "\x01";
     bcOldTopR = "\x01";
     bcOldStation = "\x01";
+    bcOldL2 = "\x01";
   }
   bigClockUpdate();
 }
@@ -1104,6 +1109,4 @@ static void monDrawPanel(bool force) {
     if (ps.length()) tftPrint(ARIGHT, ps, 314, 64, RDSColor, RDSColorSmooth, 16);
   }
   // bar with the maximum
-  int lev = (monNow == SP_NONE) ? 0 : constrain(monNow / 10, 0, 80);
-  int w = lev * 312 / 80;
-  tft.fillRect(4, 82
+  int l

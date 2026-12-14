@@ -1,4 +1,8 @@
-0, 8000};
+  return ms[x_dxhHold % 4];
+}
+
+static unsigned long dxhShowMs() {
+  static const uint16_t ms[3] = {2000, 4000, 8000};
   return ms[x_dxhShow % 3];
 }
 
@@ -1079,5 +1083,4 @@ static bool memNameEdit(byte pos) {
   nm[8] = 0;
   byte cur = 0;
   uiMenuBg(tft, 0, 0);
-  tftPrint(ALEFT, String(TR("ИМЯ ЯЧЕЙКИ ", "NAME OF CELL ")) + String(pos + 1), 10, 6, PrimaryColor, PrimaryColorSmooth, 16);
-  tftPrint(ARIGHT, stationText(presets[pos].band, p
+  tftPrint(ALEFT, String(TR("ИМЯ ЯЧЕЙКИ ", "NAME OF CELL ")) + String

@@ -1,0 +1,90 @@
+o_time_t *time,
+    astro_observer_t observer,
+    double ra,
+    double dec,
+    astro_refraction_t refraction);
+
+astro_angle_result_t Astronomy_AngleFromSun(astro_body_t body, astro_time_t time);
+astro_elongation_t Astronomy_Elongation(astro_body_t body, astro_time_t time);
+astro_elongation_t Astronomy_SearchMaxElongation(astro_body_t body, astro_time_t startTime);
+astro_angle_result_t Astronomy_LongitudeFromSun(astro_body_t body, astro_time_t time);
+astro_search_result_t Astronomy_SearchRelativeLongitude(astro_body_t body, double targetRelLon, astro_time_t startTime);
+astro_angle_result_t Astronomy_MoonPhase(astro_time_t time);
+astro_search_result_t Astronomy_SearchMoonPhase(double targetLon, astro_time_t startTime, double limitDays);
+astro_moon_quarter_t Astronomy_SearchMoonQuarter(astro_time_t startTime);
+astro_moon_quarter_t Astronomy_NextMoonQuarter(astro_moon_quarter_t mq);
+astro_lunar_eclipse_t Astronomy_SearchLunarEclipse(astro_time_t startTime);
+astro_lunar_eclipse_t Astronomy_NextLunarEclipse(astro_time_t prevEclipseTime);
+astro_global_solar_eclipse_t Astronomy_SearchGlobalSolarEclipse(astro_time_t startTime);
+astro_global_solar_eclipse_t Astronomy_NextGlobalSolarEclipse(astro_time_t prevEclipseTime);
+astro_local_solar_eclipse_t Astronomy_SearchLocalSolarEclipse(astro_time_t startTime, astro_observer_t observer);
+astro_local_solar_eclipse_t Astronomy_NextLocalSolarEclipse(astro_time_t prevEclipseTime, astro_observer_t observer);
+astro_transit_t Astronomy_SearchTransit(astro_body_t body, astro_time_t startTime);
+astro_transit_t Astronomy_NextTransit(astro_body_t body, astro_time_t prevTransitTime);
+
+astro_search_result_t Astronomy_Search(
+    astro_search_func_t func,
+    void *context,
+    astro_time_t t1,
+    astro_time_t t2,
+    double dt_tolerance_seconds);
+
+astro_search_result_t Astronomy_SearchSunLongitude(
+    double targetLon,
+    astro_time_t startTime,
+    double limitDays);
+
+astro_hour_angle_t Astronomy_SearchHourAngle(
+    astro_body_t body,
+    astro_observer_t observer,
+    double hourAngle,
+    astro_time_t startTime);
+
+astro_search_result_t Astronomy_SearchRiseSet(
+    astro_body_t body,
+    astro_observer_t observer,
+    astro_direction_t direction,
+    astro_time_t startTime,
+    double limitDays);
+
+astro_seasons_t Astronomy_Seasons(int year);
+astro_illum_t Astronomy_Illumination(astro_body_t body, astro_time_t time);
+astro_illum_t Astronomy_SearchPeakMagnitude(astro_body_t body, astro_time_t startTime);
+astro_apsis_t Astronomy_SearchLunarApsis(astro_time_t startTime);
+astro_apsis_t Astronomy_NextLunarApsis(astro_apsis_t apsis);
+astro_apsis_t Astronomy_SearchPlanetApsis(astro_body_t body, astro_time_t startTime);
+astro_apsis_t Astronomy_NextPlanetApsis(astro_body_t body, astro_apsis_t apsis);
+
+astro_rotation_t Astronomy_InverseRotation(astro_rotation_t rotation);
+astro_rotation_t Astronomy_CombineRotation(astro_rotation_t a, astro_rotation_t b);
+astro_vector_t Astronomy_VectorFromSphere(astro_spherical_t sphere, astro_time_t time);
+astro_spherical_t Astronomy_SphereFromVector(astro_vector_t vector);
+astro_vector_t Astronomy_VectorFromEquator(astro_equatorial_t equ, astro_time_t time);
+astro_equatorial_t Astronomy_EquatorFromVector(astro_vector_t vector);
+astro_vector_t Astronomy_VectorFromHorizon(astro_spherical_t sphere, astro_time_t time, astro_refraction_t refraction);
+astro_spherical_t Astronomy_HorizonFromVector(astro_vector_t vector, astro_refraction_t refraction);
+astro_vector_t Astronomy_RotateVector(astro_rotation_t rotation, astro_vector_t vector);
+
+astro_rotation_t Astronomy_Rotation_EQD_EQJ(astro_time_t time);
+astro_rotation_t Astronomy_Rotation_EQD_ECL(astro_time_t time);
+astro_rotation_t Astronomy_Rotation_EQD_HOR(astro_time_t time, astro_observer_t observer);
+astro_rotation_t Astronomy_Rotation_EQJ_EQD(astro_time_t time);
+astro_rotation_t Astronomy_Rotation_EQJ_ECL(void);
+astro_rotation_t Astronomy_Rotation_EQJ_HOR(astro_time_t time, astro_observer_t observer);
+astro_rotation_t Astronomy_Rotation_ECL_EQD(astro_time_t time);
+astro_rotation_t Astronomy_Rotation_ECL_EQJ(void);
+astro_rotation_t Astronomy_Rotation_ECL_HOR(astro_time_t time, astro_observer_t observer);
+astro_rotation_t Astronomy_Rotation_HOR_EQD(astro_time_t time, astro_observer_t observer);
+astro_rotation_t Astronomy_Rotation_HOR_EQJ(astro_time_t time, astro_observer_t observer);
+astro_rotation_t Astronomy_Rotation_HOR_ECL(astro_time_t time, astro_observer_t observer);
+
+double Astronomy_Refraction(astro_refraction_t refraction, double altitude);
+double Astronomy_InverseRefraction(astro_refraction_t refraction, double bent_altitude);
+
+astro_constellation_t Astronomy_Constellation(double ra, double dec);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif  /* ifndef __ASTRONOMY_H */
